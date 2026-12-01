@@ -14,6 +14,86 @@ export interface SharedDailySalesState {
 }
 
 const LOCAL_SALES_PATCH_KEY = "basco_cloud_sales_patch_v2";
+const OFFLINE_PENDING_SLOTS_KEY = "basco_offline_pending_slots_v1";
+
+const SLOT_LABELS: Record<string, string> = {
+  daily_sales: "Penjualan Harian",
+  menu_catalog: "Katalog Menu & Resep",
+  incoming_batches: "Barang / Bahan Masuk",
+  debts_records: "Pencatatan Hutang",
+  shopping_list: "Bahan yang Harus Dibelanjakan",
+  calendar_notes: "Catatan Kalender",
+  barista_schedule: "Jadwal Operasional Barista",
+  employee_tasks: "Tugas Karyawan",
+  cafe_ratio_config: "Pengaturan Rasio Cafe",
+};
+
+interface OfflinePendingEntry {
+  slotName: string;
+  data: any;
+  queuedAt: number;
+}
+
+function readOfflinePendingMap(): Record<string, OfflinePendingEntry> {
+  try {
+    const raw = localStorage.getItem(OFFLINE_PENDING_SLOTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeOfflinePendingMap(map: Record<string, OfflinePendingEntry>): void {
+  try {
+    localStorage.setItem(OFFLINE_PENDING_SLOTS_KEY, JSON.stringify(map));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("basco:offline-queue-changed", {
+          detail: { count: Object.keys(map).length },
+        })
+      );
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function queueOfflineSlot(slotName: string, data: any): void {
+  const map = readOfflinePendingMap();
+  map[slotName] = { slotName, data, queuedAt: Date.now() };
+  writeOfflinePendingMap(map);
+}
+
+export function clearOfflineSlot(slotName: string): void {
+  const map = readOfflinePendingMap();
+  if (map[slotName]) {
+    delete map[slotName];
+    writeOfflinePendingMap(map);
+  }
+}
+
+export function getPendingOfflineItems(): { slotName: string; label: string; queuedAt: number }[] {
+  const map = readOfflinePendingMap();
+  return Object.values(map).map((item) => ({
+    slotName: item.slotName,
+    label: SLOT_LABELS[item.slotName] || item.slotName,
+    queuedAt: item.queuedAt,
+  }));
+}
+
+export function getPendingOfflineCount(): number {
+  let count = Object.keys(readOfflinePendingMap()).length;
+  try {
+    if (localStorage.getItem("aruskas_cogs_incoming_pending_sync") === "1") count += 1;
+    if (localStorage.getItem("aruskas_debts_pending_sheet_sync") === "1") count += 1;
+    if (localStorage.getItem("basco_shopping_pending_sync") === "1") count += 1;
+  } catch {
+    // ignore
+  }
+  return count;
+}
 
 export async function saveCloudSlot(slotName: string, data: any): Promise<boolean> {
   const payloadWithTs = {
@@ -21,7 +101,13 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
     updatedAt: data?.updatedAt || Date.now(),
   };
 
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    queueOfflineSlot(slotName, payloadWithTs);
+    return false;
+  }
+
   let pasteKey = "";
+  let backendOk = false;
 
   // 1. Store unlimited-size JSON blob on api.pastes.dev + pointer on keyvalue.immanuel.co
   try {
@@ -49,7 +135,7 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
 
   // 2. Mirror to backend API (/api/cloud-sync/:slot)
   try {
-    await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}`, {
+    const backendRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -57,11 +143,47 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
         data: payloadWithTs,
       }),
     });
+    if (backendRes.ok) {
+      backendOk = true;
+    }
   } catch {
     // ignore if backend route is unreachable
   }
 
-  return Boolean(pasteKey);
+  const saved = Boolean(pasteKey || backendOk);
+  if (saved) {
+    clearOfflineSlot(slotName);
+  } else {
+    queueOfflineSlot(slotName, payloadWithTs);
+  }
+  return saved;
+}
+
+export async function flushOfflineSyncQueue(
+  onProgress?: (info: { current: number; total: number; label: string }) => void
+): Promise<{ uploaded: number; remaining: number }> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { uploaded: 0, remaining: getPendingOfflineCount() };
+  }
+
+  const map = readOfflinePendingMap();
+  const entries = Object.values(map);
+  if (entries.length === 0) {
+    return { uploaded: 0, remaining: getPendingOfflineCount() };
+  }
+
+  let uploaded = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const label = SLOT_LABELS[entry.slotName] || entry.slotName;
+    onProgress?.({ current: i + 1, total: entries.length, label });
+    const ok = await saveCloudSlot(entry.slotName, entry.data);
+    if (ok) {
+      uploaded += 1;
+    }
+  }
+
+  return { uploaded, remaining: getPendingOfflineCount() };
 }
 
 export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null> {

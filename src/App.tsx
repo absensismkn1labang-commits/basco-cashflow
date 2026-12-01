@@ -24,9 +24,16 @@ import {
   ShieldCheck,
   PanelLeftClose,
   PanelLeftOpen,
+  WifiOff,
+  UploadCloud,
 } from "lucide-react";
 import { initAuth, googleSignIn, getAccessToken, logout } from "./firebase";
-import { loadCloudSlot, saveCloudSlot } from "./utils/cloudSync";
+import {
+  loadCloudSlot,
+  saveCloudSlot,
+  flushOfflineSyncQueue,
+  getPendingOfflineCount,
+} from "./utils/cloudSync";
 import {
   findExistingSpreadsheet,
   createSpreadsheet,
@@ -49,6 +56,7 @@ import {
   SHOPPING_LIST_STORAGE_KEY,
   DEFAULT_SHOPPING_ITEMS,
   computeShoppingMetrics,
+  notifyShoppingListUpdated,
 } from "./utils/shoppingListData";
 import { Transaction, CATEGORIES, AppRole } from "./types";
 import { saveTransactionsToMySql, syncAllToMySql } from "./utils/mysqlSync";
@@ -411,7 +419,7 @@ export default function App() {
   const [isGlobalBackupModalOpen, setIsGlobalBackupModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>("dashboard");
 
-  // Shopping items notification state from Sheet 4
+  // Shopping items notification state from Sheet 4 & Live Stock
   const [shoppingUrgentCount, setShoppingUrgentCount] = useState<number>(() => {
     try {
       const saved = localStorage.getItem(SHOPPING_LIST_STORAGE_KEY);
@@ -422,6 +430,111 @@ export default function App() {
     } catch {}
     return 0;
   });
+
+  // Offline status & Auto-upload loading screen state
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [pendingOfflineCount, setPendingOfflineCount] = useState<number>(() =>
+    getPendingOfflineCount()
+  );
+  const [uploadOverlay, setUploadOverlay] = useState<{
+    active: boolean;
+    current: number;
+    total: number;
+    label: string;
+    done?: boolean;
+  }>({ active: false, current: 0, total: 0, label: "" });
+  const isUploadingOfflineRef = useRef(false);
+
+  useEffect(() => {
+    const refreshShoppingCount = (ev?: Event) => {
+      try {
+        const detail = (ev as CustomEvent)?.detail;
+        const items = Array.isArray(detail?.items)
+          ? detail.items
+          : JSON.parse(localStorage.getItem(SHOPPING_LIST_STORAGE_KEY) || "[]");
+        if (Array.isArray(items)) {
+          setShoppingUrgentCount(computeShoppingMetrics(items).urgentCount);
+        }
+      } catch {}
+    };
+    window.addEventListener("basco:shopping-updated", refreshShoppingCount);
+    return () =>
+      window.removeEventListener("basco:shopping-updated", refreshShoppingCount);
+  }, []);
+
+  useEffect(() => {
+    const runAutoUpload = async () => {
+      if (isUploadingOfflineRef.current) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      const pending = getPendingOfflineCount();
+      setPendingOfflineCount(pending);
+      if (pending <= 0) return;
+
+      isUploadingOfflineRef.current = true;
+      setUploadOverlay({
+        active: true,
+        current: 0,
+        total: pending,
+        label: "Menghubungkan ke server Cloud & Spreadsheet...",
+        done: false,
+      });
+
+      try {
+        await flushOfflineSyncQueue((info) => {
+          setUploadOverlay({
+            active: true,
+            current: info.current,
+            total: info.total,
+            label: `Mengupload ${info.label}...`,
+            done: false,
+          });
+        });
+
+        setUploadOverlay({
+          active: true,
+          current: pending,
+          total: pending,
+          label: "Semua data offline berhasil diupload ke Cloud!",
+          done: true,
+        });
+        setPendingOfflineCount(getPendingOfflineCount());
+      } catch {
+        // ignore and retry on next reconnect
+      } finally {
+        isUploadingOfflineRef.current = false;
+        setTimeout(() => {
+          setUploadOverlay((prev) => ({ ...prev, active: false }));
+        }, 1200);
+      }
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void runAutoUpload();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    const handleQueueChanged = () => {
+      setPendingOfflineCount(getPendingOfflineCount());
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("basco:offline-queue-changed", handleQueueChanged);
+
+    if (typeof navigator !== "undefined" && navigator.onLine && getPendingOfflineCount() > 0) {
+      void runAutoUpload();
+    }
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("basco:offline-queue-changed", handleQueueChanged);
+    };
+  }, []);
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -920,20 +1033,23 @@ export default function App() {
         console.warn("Could not sync calendar notes on app start:", calErr);
       }
 
-      // Fetch shopping list from Sheet 4 on app entry
+      // Fetch shopping list from Sheet 4 or Cloud slot on app entry
       try {
         const remoteShopping = await fetchShoppingListFromSheet4(
           id,
           accessToken,
         );
         if (remoteShopping && remoteShopping.items.length > 0) {
-          localStorage.setItem(
-            SHOPPING_LIST_STORAGE_KEY,
-            JSON.stringify(remoteShopping.items),
-          );
+          notifyShoppingListUpdated(remoteShopping.items);
           setShoppingUrgentCount(
             computeShoppingMetrics(remoteShopping.items).urgentCount,
           );
+        } else {
+          const cloudShop = await loadCloudSlot<{ items?: any[] }>("shopping_list");
+          if (cloudShop?.items && Array.isArray(cloudShop.items) && cloudShop.items.length > 0) {
+            notifyShoppingListUpdated(cloudShop.items);
+            setShoppingUrgentCount(computeShoppingMetrics(cloudShop.items).urgentCount);
+          }
         }
       } catch (shopErr) {
         console.warn(
@@ -2459,6 +2575,67 @@ export default function App() {
 
         {/* Main Content Body */}
         <main className="flex-grow p-2 sm:p-3 lg:p-4">
+          {!isOnline && (
+            <div className="w-full max-w-[1680px] mx-auto mb-3">
+              <div className="px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs font-semibold text-amber-900 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                <div className="flex items-center gap-2">
+                  <WifiOff className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>
+                    <strong>Mode Offline Aktif:</strong> Aplikasi tetap bisa digunakan. Data yang diinput disimpan lokal dan akan otomatis terupload saat internet terhubung.
+                  </span>
+                </div>
+                {pendingOfflineCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-200/80 text-amber-950 font-black text-[11px]">
+                    {pendingOfflineCount} Antrean Upload
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {uploadOverlay.active && (
+            <div className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-sm w-full p-6 text-center space-y-4">
+                <div className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center ${
+                  uploadOverlay.done ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                }`}>
+                  {uploadOverlay.done ? (
+                    <CheckCircle className="h-7 w-7" />
+                  ) : (
+                    <UploadCloud className="h-7 w-7 animate-bounce" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">
+                    {uploadOverlay.done ? 'Upload Selesai!' : 'Mengupload Data Offline'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 font-medium">
+                    {uploadOverlay.label}
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        uploadOverlay.done ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                      style={{
+                        width: `${
+                          uploadOverlay.total > 0
+                            ? Math.min(100, Math.round((uploadOverlay.current / uploadOverlay.total) * 100))
+                            : 100
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] font-bold text-slate-400">
+                    {uploadOverlay.current} / {uploadOverlay.total} modul tersinkronisasi
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="w-full max-w-[1680px] mx-auto mb-4">
               <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs font-semibold text-red-700 flex items-start space-x-2.5 shadow-xs">

@@ -37,12 +37,14 @@ import {
   Layers
 } from 'lucide-react';
 import { ShoppingIngredientItem, ShoppingUrgency, ShoppingStatus } from '../types/shoppingList';
-import { 
-  SHOPPING_LIST_STORAGE_KEY, 
-  DEFAULT_SHOPPING_ITEMS, 
-  computeShoppingMetrics, 
-  generateWhatsAppShoppingText 
+import {
+  SHOPPING_LIST_STORAGE_KEY,
+  DEFAULT_SHOPPING_ITEMS,
+  computeShoppingMetrics,
+  generateWhatsAppShoppingText,
+  notifyShoppingListUpdated,
 } from '../utils/shoppingListData';
+import { loadCloudSlot, saveCloudSlot } from '../utils/cloudSync';
 import { fetchShoppingListFromSheet4, saveShoppingListToSheet4, updateShoppingItemStatusInSheet4 } from '../sheetsService';
 import { IncomingIngredientBatch } from '../types';
 
@@ -77,14 +79,26 @@ export default function ShoppingReportPage({
     return DEFAULT_SHOPPING_ITEMS;
   });
 
-  // Save changes to localStorage
+  // Save changes to localStorage & broadcast to App/Sidebar badges
   useEffect(() => {
-    try {
-      localStorage.setItem(SHOPPING_LIST_STORAGE_KEY, JSON.stringify(items));
-    } catch (e) {
-      console.error('Error saving shopping items', e);
-    }
+    notifyShoppingListUpdated(items);
   }, [items]);
+
+  // Listen to auto-stock updates from Penggunaan Bahan Baku / Stock Opname
+  useEffect(() => {
+    const handleShoppingUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (Array.isArray(detail?.items)) {
+        setItems(prev => {
+          const prevSig = prev.map(i => `${i.id}:${i.status}:${i.sisaStok}:${i.prioritas}`).join('|');
+          const nextSig = detail.items.map((i: any) => `${i.id}:${i.status}:${i.sisaStok}:${i.prioritas}`).join('|');
+          return prevSig === nextSig ? prev : detail.items;
+        });
+      }
+    };
+    window.addEventListener('basco:shopping-updated', handleShoppingUpdated);
+    return () => window.removeEventListener('basco:shopping-updated', handleShoppingUpdated);
+  }, []);
 
   // Cloud sync state with Sheet 4
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
@@ -152,45 +166,51 @@ export default function ShoppingReportPage({
     }, 1500);
   }, [spreadsheetId, token, items, activeTabName]);
 
-  // Load from Sheet 4
+  // Load from Cloud & Sheet 4
   const loadShoppingListFromCloud = useCallback(async (isManual = false) => {
-    if (!spreadsheetId || !token) {
-      if (isManual) {
-        showToast('Spreadsheet Google Sheets belum terhubung. Silakan login akun Google terlebih dahulu.', 'info');
-      }
-      return;
-    }
-
     setIsLoadingCloud(true);
     try {
-      const result = await fetchShoppingListFromSheet4(spreadsheetId, token);
-      if (result && result.items.length > 0) {
-        setItems(result.items);
-        setActiveTabName(result.actualTabName);
-        localStorage.setItem(SHOPPING_LIST_STORAGE_KEY, JSON.stringify(result.items));
-        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-        setLastSyncTime(timeStr);
-        if (isManual) {
-          showToast(`✅ Berhasil mengambil ${result.items.length} data bahan belanja dari spreadsheet tab "${result.actualTabName}"!`, 'success');
-        }
-      } else {
-        // If Sheet 4 doesn't exist yet or is empty, initialize it with current items
-        if (items.length > 0) {
-          await saveShoppingListToSheet4(spreadsheetId, items, token, 'Sheet 4');
-          setActiveTabName('Sheet 4');
+      if (spreadsheetId && token) {
+        const result = await fetchShoppingListFromSheet4(spreadsheetId, token);
+        if (result && result.items.length > 0) {
+          setItems(result.items);
+          setActiveTabName(result.actualTabName);
+          notifyShoppingListUpdated(result.items);
           const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
           setLastSyncTime(timeStr);
           if (isManual) {
-            showToast('✅ Tab "Sheet 4" di Google Sheets berhasil dibuat dan disinkronkan!', 'success');
+            showToast(`✅ Berhasil mengambil ${result.items.length} data bahan belanja dari spreadsheet tab "${result.actualTabName}"!`, 'success');
           }
-        } else if (isManual) {
-          showToast('ℹ️ Terhubung ke Google Sheets "Sheet 4". Belum ada data bahan belanja.', 'info');
+          return;
         }
       }
+
+      // Fallback / Cloud-only load via Supabase slot
+      const cloudSlot = await loadCloudSlot<{ items?: ShoppingIngredientItem[]; actualTabName?: string }>('shopping_list');
+      if (cloudSlot?.items && Array.isArray(cloudSlot.items) && cloudSlot.items.length > 0) {
+        setItems(cloudSlot.items);
+        if (cloudSlot.actualTabName) setActiveTabName(cloudSlot.actualTabName);
+        notifyShoppingListUpdated(cloudSlot.items);
+        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        setLastSyncTime(timeStr);
+        if (isManual) {
+          showToast(`✅ Berhasil memuat ${cloudSlot.items.length} data bahan belanja dari Cloud!`, 'success');
+        }
+      } else if (spreadsheetId && token && items.length > 0) {
+        await saveShoppingListToSheet4(spreadsheetId, items, token, 'Sheet 4');
+        setActiveTabName('Sheet 4');
+        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        setLastSyncTime(timeStr);
+        if (isManual) {
+          showToast('✅ Tab "Sheet 4" di Google Sheets berhasil dibuat dan disinkronkan!', 'success');
+        }
+      } else if (isManual) {
+        showToast('ℹ️ Belum ada data tambahan di Cloud / Sheet 4.', 'info');
+      }
     } catch (err: any) {
-      console.error('Error fetching shopping list from Sheet 4:', err);
+      console.error('Error fetching shopping list from Cloud/Sheet 4:', err);
       if (isManual) {
-        showToast('❌ Gagal memuat data dari spreadsheet "Sheet 4". Periksa koneksi internet.', 'error');
+        showToast('❌ Gagal memuat data dari Cloud / Sheet 4. Periksa koneksi internet.', 'error');
       }
     } finally {
       setIsLoadingCloud(false);
@@ -200,19 +220,18 @@ export default function ShoppingReportPage({
 
   // Manual Force Save
   const handleForceSaveToCloud = async () => {
-    if (!spreadsheetId || !token) {
-      showToast('Spreadsheet Google Sheets belum terhubung.', 'info');
-      return;
-    }
     setIsSyncingCloud(true);
     try {
-      await saveShoppingListToSheet4(spreadsheetId, items, token, activeTabName);
+      await saveCloudSlot('shopping_list', { items, actualTabName: activeTabName });
+      if (spreadsheetId && token) {
+        await saveShoppingListToSheet4(spreadsheetId, items, token, activeTabName);
+      }
       const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
       setLastSyncTime(timeStr);
-      showToast(`✅ ${items.length} bahan belanja berhasil disimpan ke spreadsheet tab "${activeTabName}"!`, 'success');
+      showToast(`✅ ${items.length} bahan belanja berhasil disimpan ke Cloud${spreadsheetId && token ? ` & "${activeTabName}"` : ''}!`, 'success');
     } catch (err: any) {
-      console.error('Gagal menyimpan ke Sheet 4:', err);
-      showToast('❌ Gagal menyimpan ke spreadsheet "Sheet 4". Coba lagi.', 'error');
+      console.error('Gagal menyimpan ke Cloud / Sheet 4:', err);
+      showToast('❌ Gagal menyimpan ke Cloud / Sheet 4. Data aman tersimpan lokal & akan terupload saat online.', 'error');
     } finally {
       setIsSyncingCloud(false);
     }
@@ -220,11 +239,7 @@ export default function ShoppingReportPage({
 
   // Mount effect
   useEffect(() => {
-    if (spreadsheetId && token) {
-      loadShoppingListFromCloud(false);
-    } else {
-      isInitialMountDoneRef.current = true;
-    }
+    loadShoppingListFromCloud(false);
   }, [spreadsheetId, token]);
 
   // Compute metrics

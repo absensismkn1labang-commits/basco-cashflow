@@ -165,11 +165,16 @@ export default function Sidebar({
     };
 
     updateCount();
+    const handleShoppingUpdated = () => updateCount();
+    window.addEventListener('basco:shopping-updated', handleShoppingUpdated);
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       updateCount();
     }, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('basco:shopping-updated', handleShoppingUpdated);
+    };
   }, []);
 
   const handleCopyLink = () => {

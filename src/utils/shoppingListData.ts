@@ -196,3 +196,143 @@ export function generateWhatsAppShoppingText(items: ShoppingIngredientItem[]): s
 
   return text;
 }
+
+export function notifyShoppingListUpdated(items: ShoppingIngredientItem[]): void {
+  try {
+    localStorage.setItem(SHOPPING_LIST_STORAGE_KEY, JSON.stringify(items));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('basco:shopping-updated', { detail: { items } }));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function syncLowStockIngredientsToShoppingList(
+  liveStockItems: {
+    id: string;
+    namaBahan: string;
+    satuanTakaran: string;
+    remainingStock: number;
+    minThreshold: number;
+    status: 'habis' | 'kritis' | 'menipis' | 'aman';
+  }[],
+  ingredientsMeta?: { id?: string; namaBahan?: string; kategori?: string; hargaBeli?: number }[]
+): { items: ShoppingIngredientItem[]; changed: boolean } {
+  let existing: ShoppingIngredientItem[] = [];
+  try {
+    const raw = localStorage.getItem(SHOPPING_LIST_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) existing = parsed;
+    }
+  } catch {
+    existing = [];
+  }
+
+  const metaById = new Map<string, { kategori?: string; hargaBeli?: number }>();
+  (ingredientsMeta || []).forEach(ing => {
+    if (ing?.id) metaById.set(ing.id, ing);
+  });
+
+  const existingById = new Map<string, ShoppingIngredientItem>();
+  const manualByName = new Map<string, ShoppingIngredientItem>();
+  existing.forEach(item => {
+    if (!item || !item.id) return;
+    existingById.set(item.id, item);
+    if (!String(item.id).startsWith('auto-stock-')) {
+      manualByName.set((item.namaBahan || '').trim().toLowerCase(), item);
+    }
+  });
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  let changed = false;
+  const nextMap = new Map<string, ShoppingIngredientItem>();
+
+  // Keep all non-auto items first
+  existing.forEach(item => {
+    if (item && item.id && !String(item.id).startsWith('auto-stock-')) {
+      nextMap.set(item.id, item);
+    }
+  });
+
+  for (const live of liveStockItems || []) {
+    if (!live || !live.id) continue;
+    const autoId = `auto-stock-${live.id}`;
+    const prevAuto = existingById.get(autoId);
+    const manualMatch = manualByName.get((live.namaBahan || '').trim().toLowerCase());
+
+    if (live.status === 'aman') {
+      // If stock recovered to safe and it was an unpurchased auto-alert, clear it
+      if (prevAuto && prevAuto.status === 'sudah_dibeli') {
+        nextMap.set(autoId, prevAuto);
+      } else if (prevAuto) {
+        changed = true;
+      }
+      continue;
+    }
+
+    const nextPrioritas = live.status === 'habis' || live.status === 'kritis' ? 'urgent' : 'tinggi';
+    const nextSisa = Math.max(0, Math.round(live.remainingStock));
+    const suggestedQty = Math.max(1, Math.ceil(Math.max(1, live.minThreshold * 2) - nextSisa));
+
+    if (manualMatch && (manualMatch.status === 'perlu_dibeli' || manualMatch.status === 'sedang_dipesan')) {
+      if (manualMatch.sisaStok !== nextSisa || manualMatch.prioritas !== nextPrioritas) {
+        nextMap.set(manualMatch.id, {
+          ...manualMatch,
+          sisaStok: nextSisa,
+          stokMinimum: live.minThreshold,
+          prioritas: nextPrioritas,
+        });
+        changed = true;
+      }
+      continue;
+    }
+
+    const meta = metaById.get(live.id);
+    if (prevAuto) {
+      if (
+        prevAuto.sisaStok !== nextSisa ||
+        prevAuto.stokMinimum !== live.minThreshold ||
+        (prevAuto.status === 'perlu_dibeli' && prevAuto.prioritas !== nextPrioritas)
+      ) {
+        nextMap.set(autoId, {
+          ...prevAuto,
+          sisaStok: nextSisa,
+          stokMinimum: live.minThreshold,
+          prioritas: prevAuto.status === 'perlu_dibeli' ? nextPrioritas : prevAuto.prioritas,
+        });
+        changed = true;
+      } else {
+        nextMap.set(autoId, prevAuto);
+      }
+    } else {
+      const estHarga = Number(meta?.hargaBeli) || 0;
+      nextMap.set(autoId, {
+        id: autoId,
+        tanggal: todayStr,
+        namaBahan: live.namaBahan,
+        kategori: meta?.kategori || 'Bahan Baku',
+        jumlah: suggestedQty,
+        satuan: live.satuanTakaran || 'gram',
+        sisaStok: nextSisa,
+        stokMinimum: live.minThreshold,
+        estimasiHarga: estHarga,
+        estimasiTotal: estHarga > 0 ? estHarga : 0,
+        supplier: '',
+        prioritas: nextPrioritas,
+        status: 'perlu_dibeli',
+        catatan: `Stok ${live.status === 'habis' ? 'habis' : live.status === 'kritis' ? 'kritis' : 'menipis'} otomatis dari Penggunaan Bahan Baku`,
+        checked: false,
+        createdAt: new Date().toISOString(),
+      });
+      changed = true;
+    }
+  }
+
+  const nextItems = Array.from(nextMap.values());
+  if (changed) {
+    notifyShoppingListUpdated(nextItems);
+  }
+  return { items: nextItems, changed };
+}
