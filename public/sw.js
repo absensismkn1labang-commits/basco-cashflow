@@ -1,4 +1,4 @@
-const CACHE_NAME = 'basco-cashflow-offline-v1';
+const CACHE_NAME = 'basco-cashflow-offline-v2';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/basco-logo.png'];
 
 self.addEventListener('install', (event) => {
@@ -29,10 +29,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Navigation requests: Network-first with cached index.html fallback
+  // Navigation requests: Network-first (bypass HTTP cache when online) with cached index.html fallback
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
