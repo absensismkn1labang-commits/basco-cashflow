@@ -52,7 +52,8 @@ import {
   FileSpreadsheet,
   Smartphone,
   Monitor,
-  CheckCheck
+  CheckCheck,
+  Copy
 } from 'lucide-react';
 
 export const CATEGORY_COLORS: Record<ActivityCategory, { bg: string; text: string; border: string; badge: string; dot: string }> = {
@@ -591,6 +592,62 @@ export default function CalendarNotesPage({
     }
   };
 
+  const handleCopyMonthToNextMonth = () => {
+    const currentYm = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const sourceNotes = activities.filter(a => a.tanggal && a.tanggal.startsWith(currentYm));
+    if (sourceNotes.length === 0) {
+      alert(`Belum ada catatan pada bulan ${monthName} untuk disalin.`);
+      return;
+    }
+
+    const nextDate = new Date(year, month + 1, 1);
+    const nextYear = nextDate.getFullYear();
+    const nextMonthIdx = nextDate.getMonth();
+    const nextYm = `${nextYear}-${String(nextMonthIdx + 1).padStart(2, '0')}`;
+    const nextMonthLabel = nextDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    const daysInNextMonth = new Date(nextYear, nextMonthIdx + 1, 0).getDate();
+
+    if (!window.confirm(`Salin ${sourceNotes.length} catatan dari ${monthName} ke ${nextMonthLabel}?`)) {
+      return;
+    }
+
+    const existingNextKeys = new Set(
+      activities
+        .filter(a => a.tanggal && a.tanggal.startsWith(nextYm))
+        .map(a => `${a.tanggal}::${(a.judul || '').trim().toLowerCase()}`)
+    );
+
+    const copiedNotes: CalendarNoteActivity[] = [];
+    sourceNotes.forEach((src, idx) => {
+      const rawDay = parseInt((src.tanggal || '').split('-')[2] || '1', 10);
+      const targetDay = Math.min(Math.max(1, isNaN(rawDay) ? 1 : rawDay), daysInNextMonth);
+      const targetDate = `${nextYm}-${String(targetDay).padStart(2, '0')}`;
+      const dedupeKey = `${targetDate}::${(src.judul || '').trim().toLowerCase()}`;
+      if (existingNextKeys.has(dedupeKey)) return;
+      existingNextKeys.add(dedupeKey);
+
+      copiedNotes.push({
+        ...src,
+        id: `cal-copy-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        tanggal: targetDate,
+        isCompleted: false,
+        completedAt: undefined,
+        createdAt: new Date().toISOString(),
+      });
+    });
+
+    if (copiedNotes.length === 0) {
+      alert(`Semua catatan dari ${monthName} sudah ada di ${nextMonthLabel}.`);
+      return;
+    }
+
+    const updated = [...copiedNotes, ...activities];
+    setActivities(updated);
+    triggerCloudSync(updated);
+    setCurrentDate(nextDate);
+    setSelectedCalendarDate(copiedNotes[0].tanggal);
+  };
+
   // Helper format rupiah
   const formatRupiah = (num: number) => {
     return `Rp${num.toLocaleString('id-ID')}`;
@@ -1088,7 +1145,16 @@ export default function CalendarNotesPage({
                 </span>
               </div>
 
-              <div className="flex items-center space-x-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyMonthToNextMonth}
+                  className="px-2.5 py-1 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition flex items-center space-x-1 cursor-pointer"
+                  title="Salin seluruh catatan bulan ini ke bulan depan"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Salin ke Bulan Depan</span>
+                </button>
                 <button
                   type="button"
                   onClick={goToToday}
