@@ -170,8 +170,8 @@ export default function ShoppingReportPage({
   const loadShoppingListFromCloud = useCallback(async (isManual = false) => {
     setIsLoadingCloud(true);
     try {
-      if (spreadsheetId && token) {
-        const result = await fetchShoppingListFromSheet4(spreadsheetId, token);
+      if (spreadsheetId) {
+        const result = await fetchShoppingListFromSheet4(spreadsheetId, token || 'local-token');
         if (result && result.items.length > 0) {
           setItems(result.items);
           setActiveTabName(result.actualTabName);

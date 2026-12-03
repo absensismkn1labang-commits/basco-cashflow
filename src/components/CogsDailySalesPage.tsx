@@ -5,7 +5,6 @@ import SalesCogsReportPdfModal from './SalesCogsReportPdfModal';
 import HppAiForum from './HppAiForum';
 import LiveInventoryStockPanel from './LiveInventoryStockPanel';
 import { computeLiveInventoryStock } from '../utils/inventoryEngine';
-import { syncLowStockIngredientsToShoppingList } from '../utils/shoppingListData';
 import { pushDailySalesToCloud, pullDailySalesFromCloud, loadCloudSlot, saveCloudSlot } from '../utils/cloudSync';
 import { saveDailySalesToMySql, saveMenuCatalogToMySql } from '../utils/mysqlSync';
 import { scanSalesReceiptImage, type ReceiptScanResult } from '../utils/receiptScanner';
@@ -2319,27 +2318,14 @@ export default function CogsDailySalesPage({
     });
   }, [dailySales, historicSelectedMonth, historicSearchQuery]);
 
-  const liveInventoryResult = useMemo(() => {
+  const liveInventoryAlertCount = useMemo(() => {
     return computeLiveInventoryStock({
       ingredients,
       incomingBatches,
       dailySales,
       menuItems,
-    });
+    }).alertCount;
   }, [ingredients, incomingBatches, dailySales, menuItems]);
-
-  const liveInventoryAlertCount = liveInventoryResult.alertCount;
-
-  useEffect(() => {
-    if (!isCloudLoadedRef.current) return;
-    const { items: updatedShopping, changed } = syncLowStockIngredientsToShoppingList(
-      liveInventoryResult.items,
-      ingredients
-    );
-    if (changed) {
-      saveCloudSlot('shopping_list', { items: updatedShopping, actualTabName: 'Sheet 4' }).catch(() => {});
-    }
-  }, [liveInventoryResult, ingredients]);
 
   // Persistence
   useEffect(() => {

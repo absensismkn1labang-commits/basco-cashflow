@@ -3729,59 +3729,30 @@ export async function fetchShoppingListFromSheet4(
       } catch {}
     }
 
-    // 3. Inspect header row to dynamically detect column indices
-    let colNama = -1;
-    let colJumlah = -1;
-    let colSatuan = -1;
-    let colSisaStok = -1;
-    let colStokMin = -1;
-    let colHarga = -1;
-    let colSupplier = -1;
-    let colPrioritas = -1;
-    let colStatus = -1;
-    let colTanggal = -1;
-    let colCatatan = -1;
-    let colKategori = -1;
+    // 3. Target Sheet 4 Kolom C (index 2) as primary ingredient/shopping column,
+    // Kolom B (index 1) as Tanggal, and Kolom L (index 11) as Status
+    const colTanggal = 1; // Kolom B
+    const colNama = 2;    // Kolom C
+    let colStatus = 11;   // Kolom L
 
-    let startRowIndex = 1;
     const headerRow = rows[0] || [];
-
     headerRow.forEach((rawH, idx) => {
       const h = (rawH || '').trim().toLowerCase();
-      if (!h) return;
-      if (colNama === -1 && (h.includes('nama') || h.includes('bahan') || h.includes('barang') || h.includes('item') || h.includes('produk') || h.includes('deskripsi'))) colNama = idx;
-      if (colJumlah === -1 && (h.includes('jumlah') || h.includes('qty') || h.includes('kuantitas') || h.includes('berat') || h.includes('order') || h.includes('banyak') || h.includes('kebutuhan'))) colJumlah = idx;
-      if (colSatuan === -1 && (h.includes('satuan') || h.includes('unit') || h.includes('uom'))) colSatuan = idx;
-      if (colSisaStok === -1 && (h.includes('sisa') || h.includes('stok saat') || h.includes('stok bar') || h === 'stok')) colSisaStok = idx;
-      if (colStokMin === -1 && (h.includes('min') || h.includes('batas') || h.includes('stok aman'))) colStokMin = idx;
-      if (colHarga === -1 && (h.includes('harga') || h.includes('estimasi') || h.includes('biaya') || h.includes('total') || h.includes('nominal') || h.includes('anggaran') || h.includes('budget'))) colHarga = idx;
-      if (colSupplier === -1 && (h.includes('supplier') || h.includes('toko') || h.includes('vendor') || h.includes('agen') || h.includes('tempat'))) colSupplier = idx;
-      if (colPrioritas === -1 && (h.includes('prioritas') || h.includes('urgensi') || h.includes('priority') || h.includes('urgency') || h.includes('urg'))) colPrioritas = idx;
-      if (colStatus === -1 && (h.includes('status') || h.includes('kondisi') || h.includes('selesai') || h.includes('keterangan status'))) colStatus = idx;
-      if (colTanggal === -1 && (h.includes('tanggal') || h.includes('tgl') || h.includes('date') || h.includes('deadline') || h.includes('waktu'))) colTanggal = idx;
-      if (colCatatan === -1 && (h.includes('catatan') || h.includes('keterangan') || h.includes('note') || h.includes('memo'))) colCatatan = idx;
-      if (colKategori === -1 && (h.includes('kategori') || h.includes('pos') || h.includes('jenis'))) colKategori = idx;
+      if (h && (h.includes('status') || h.includes('selesai'))) {
+        colStatus = idx;
+      }
     });
 
-    // Fallbacks if header wasn't detected or row 0 is pure data without column names
-    if (colNama === -1) {
-      if (rows.length > 0 && typeof rows[0][1] === 'string' && rows[0][1].length > 1) {
-        colTanggal = 1;
-        colNama = 2;
-        colJumlah = 3;
-        colSatuan = 4;
-        colHarga = 5;
-        startRowIndex = 1;
-      } else {
-        colNama = 1;
-        colJumlah = 2;
-        colSatuan = 3;
-        colHarga = 4;
-        startRowIndex = 0;
-      }
-    }
+    const headerC = String(headerRow[colNama] || '').trim().toLowerCase();
+    const firstRowIsHeader =
+      headerC.includes('nama') ||
+      headerC.includes('bahan') ||
+      headerC.includes('barang') ||
+      headerC.includes('daftar') ||
+      headerC.includes('item');
+    const startRowIndex = firstRowIsHeader ? 1 : 0;
 
-    // Check if column Tanggal or Nama Bahan is driven by formulas (such as =IMPORTRANGE(" Responses 2!AZ311:AZ1000"))
+    // Check if column Tanggal or Kolom C is driven by formulas (such as =IMPORTRANGE(...))
     let isFormulaDrivenCol = false;
     for (let r = 0; r < Math.min(formulaRows.length, 30); r++) {
       const fRow = formulaRows[r] || [];
@@ -3793,38 +3764,44 @@ export async function fetchShoppingListFromSheet4(
       }
     }
 
+    const cloudStatusByRowOrName = new Map<string, ShoppingStatus>();
+    if (cloudSlot?.items && Array.isArray(cloudSlot.items)) {
+      cloudSlot.items.forEach(ci => {
+        if (ci?.namaBahan && ci?.status) {
+          cloudStatusByRowOrName.set(`${ci.tanggal || ''}::${ci.namaBahan.trim().toLowerCase()}`, ci.status);
+        }
+      });
+    }
+
     const items: ShoppingIngredientItem[] = [];
 
     for (let i = startRowIndex; i < rows.length; i++) {
       const row = rows[i];
       if (!row || row.length === 0) continue;
 
-      const rawNama = (row[colNama] || '').trim();
-      // Skip empty or header repeated rows
-      if (!rawNama || rawNama.toLowerCase() === 'nama bahan' || rawNama.toLowerCase() === 'nama barang') continue;
+      // Ambil data HANYA dari Sheet 4 Kolom C (index 2)
+      const rawNama = String(row[colNama] || '').trim();
+      if (!rawNama || rawNama === '-') continue;
 
-      const rawJumlah = colJumlah >= 0 ? row[colJumlah] : '1';
-      const jumlah = parseSheetNumber(rawJumlah) || 1;
-
-      const satuan = (colSatuan >= 0 && row[colSatuan]) ? row[colSatuan].trim() : 'pcs';
-      const sisaStok = colSisaStok >= 0 ? parseSheetNumber(row[colSisaStok]) : undefined;
-      const stokMinimum = colStokMin >= 0 ? parseSheetNumber(row[colStokMin]) : undefined;
-      const estimasiTotal = colHarga >= 0 ? parseSheetNumber(row[colHarga]) : 0;
-      const supplier = colSupplier >= 0 ? (row[colSupplier] || '').trim() : '';
-      const kategori = colKategori >= 0 ? (row[colKategori] || 'Minuman').trim() : 'Minuman';
-
-      // Parse priority
-      const rawPri = (colPrioritas >= 0 && row[colPrioritas] ? row[colPrioritas] : '').trim().toLowerCase();
-      let prioritas: ShoppingUrgency = 'sedang';
-      if (rawPri.includes('urgent') || rawPri.includes('mendesak') || rawPri.includes('darurat')) prioritas = 'urgent';
-      else if (rawPri.includes('tinggi') || rawPri.includes('high')) prioritas = 'tinggi';
-      else if (rawPri.includes('rendah') || rawPri.includes('low')) prioritas = 'rendah';
-      else if (sisaStok !== undefined && stokMinimum !== undefined && sisaStok <= stokMinimum) {
-        prioritas = sisaStok === 0 ? 'urgent' : 'tinggi';
+      const lowerNama = rawNama.toLowerCase();
+      if (
+        lowerNama === 'nama bahan' ||
+        lowerNama === 'nama barang' ||
+        lowerNama.startsWith('tidak ada') ||
+        lowerNama.includes('stok aman') ||
+        lowerNama === 'aman' ||
+        lowerNama === 'nihil' ||
+        lowerNama === 'kosong'
+      ) {
+        continue;
       }
 
-      // Parse status
-      const rawStat = (colStatus >= 0 && row[colStatus] ? row[colStatus] : '').trim().toLowerCase();
+      // Tanggal dari Kolom B
+      const rawTgl = String(row[colTanggal] || '').trim();
+      const tanggal = normalizeDateString(rawTgl) || (rawTgl || new Date().toISOString().split('T')[0]);
+
+      // Status dari Kolom L (index 11)
+      const rawStat = String(row[colStatus] || '').trim().toLowerCase();
       let status: ShoppingStatus = 'perlu_dibeli';
       if (rawStat.includes('sudah') || rawStat.includes('selesai') || rawStat.includes('done') || rawStat.includes('lunas') || rawStat.includes('dibeli')) {
         status = 'sudah_dibeli';
@@ -3832,35 +3809,43 @@ export async function fetchShoppingListFromSheet4(
         status = 'sedang_dipesan';
       } else if (rawStat.includes('batal') || rawStat.includes('cancel')) {
         status = 'dibatalkan';
+      } else {
+        const cloudStat = cloudStatusByRowOrName.get(`${tanggal}::${lowerNama}`);
+        if (cloudStat) status = cloudStat;
       }
 
-      // Parse date - keep exactly as retrieved from sheet, never alter
-      const rawTgl = colTanggal >= 0 ? row[colTanggal] : '';
-      const tanggal = normalizeDateString(rawTgl) || (rawTgl ? rawTgl.trim() : new Date().toISOString().split('T')[0]);
-
-      // Catatan
-      const catatan = colCatatan >= 0 ? (row[colCatatan] || '').trim() : '';
+      let prioritas: ShoppingUrgency = 'sedang';
+      if (lowerNama.includes('habis') || lowerNama.includes('urgent') || lowerNama.includes('segera')) {
+        prioritas = 'urgent';
+      } else if (lowerNama.includes('sedikit') || lowerNama.includes('menipis') || lowerNama.includes('sisa')) {
+        prioritas = 'tinggi';
+      }
 
       items.push({
-        id: `shop-${i}-${Date.now()}`,
+        id: `shop-row-${i + 1}`,
         tanggal,
         namaBahan: rawNama,
-        kategori,
-        jumlah,
-        satuan,
-        sisaStok,
-        stokMinimum,
-        estimasiHarga: jumlah > 0 ? Math.round(estimasiTotal / jumlah) : estimasiTotal,
-        estimasiTotal,
-        supplier,
+        kategori: 'Sheet 4 (Kolom C)',
+        jumlah: 1,
+        satuan: 'item',
+        estimasiHarga: 0,
+        estimasiTotal: 0,
+        supplier: '',
         prioritas,
         status,
-        catatan,
+        catatan: '',
         checked: status === 'sudah_dibeli',
         sourceRowIndex: i + 1,
         statusColIndex: colStatus,
         isFormulaDriven: isFormulaDrivenCol
       });
+    }
+
+    // Urutkan baris terbaru (bawah sheet) di paling atas
+    items.reverse();
+
+    if (items.length > 0) {
+      return { items, actualTabName: tabToQuery, statusColIndex: colStatus };
     }
 
     if (cloudSlot?.items && Array.isArray(cloudSlot.items) && cloudSlot.items.length > 0) {
