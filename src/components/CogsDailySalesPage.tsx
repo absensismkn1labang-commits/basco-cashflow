@@ -738,7 +738,13 @@ export default function CogsDailySalesPage({
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           const filtered = parsed.filter(
-            (b: any) => b && b.id !== 'in-batch-1' && b.id !== 'in-batch-2' && b.id !== 'in-batch-3'
+            (b: any) =>
+              b &&
+              b.id !== 'in-batch-1' &&
+              b.id !== 'in-batch-2' &&
+              b.id !== 'in-batch-3' &&
+              String(b.kategori || '').trim().toLowerCase() !== 'sheet 4 (kolom c)' &&
+              !String(b.keterangan || '').trim().toLowerCase().startsWith('dicatat dari daftar belanja sheet 4')
           );
           if (filtered.length > 0) return filtered;
         }
@@ -909,6 +915,12 @@ export default function CogsDailySalesPage({
 
   // Handler CRUD for Incoming Batches (with immediate realtime Google Sheet & Cloud sync)
   const DUMMY_INCOMING_IDS = new Set(['in-batch-1', 'in-batch-2', 'in-batch-3']);
+  const isSheet4AutoBatch = (b: any): boolean => {
+    if (!b) return true;
+    const kat = String(b.kategori || '').trim().toLowerCase();
+    const ket = String(b.keterangan || '').trim().toLowerCase();
+    return kat === 'sheet 4 (kolom c)' || ket.startsWith('dicatat dari daftar belanja sheet 4');
+  };
   const INCOMING_DELETED_STORAGE_KEY = 'aruskas_cogs_incoming_deleted_ids';
 
   const readDeletedIncomingTombstones = (): Set<string> => {
@@ -939,7 +951,7 @@ export default function CogsDailySalesPage({
     const mergedMap = new Map<string, IncomingIngredientBatch>();
 
     for (const rItem of remoteList || []) {
-      if (!rItem || !rItem.id || DUMMY_INCOMING_IDS.has(rItem.id) || deletedSet.has(rItem.id)) continue;
+      if (!rItem || !rItem.id || DUMMY_INCOMING_IDS.has(rItem.id) || deletedSet.has(rItem.id) || isSheet4AutoBatch(rItem)) continue;
       mergedMap.set(rItem.id, {
         ...rItem,
         tanggal: normalizeDateString(rItem.tanggal) || rItem.tanggal,
@@ -947,7 +959,7 @@ export default function CogsDailySalesPage({
     }
 
     for (const lItem of localList || []) {
-      if (!lItem || !lItem.id || DUMMY_INCOMING_IDS.has(lItem.id) || deletedSet.has(lItem.id)) continue;
+      if (!lItem || !lItem.id || DUMMY_INCOMING_IDS.has(lItem.id) || deletedSet.has(lItem.id) || isSheet4AutoBatch(lItem)) continue;
       const normalizedLocal: IncomingIngredientBatch = {
         ...lItem,
         tanggal: normalizeDateString(lItem.tanggal) || lItem.tanggal,

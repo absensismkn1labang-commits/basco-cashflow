@@ -497,77 +497,6 @@ export default function ShoppingReportPage({
     }
   };
 
-  // Direct 1-Click Action: Record Purchased Item directly into Incoming Goods (Barang Masuk)
-  const handleDirectRecordToIncomingGoods = (item: ShoppingIngredientItem) => {
-    try {
-      const savedIncoming = localStorage.getItem('aruskas_cogs_incoming_batches');
-      let currentBatches: IncomingIngredientBatch[] = [];
-      if (savedIncoming) {
-        try { currentBatches = JSON.parse(savedIncoming); } catch {}
-      }
-
-      const todayStr = new Date().toISOString().split('T')[0];
-      const newBatch: IncomingIngredientBatch = {
-        id: `in-batch-${Date.now()}`,
-        tanggal: todayStr,
-        namaBahan: item.namaBahan,
-        kategori: item.kategori || 'Minuman',
-        berat: item.jumlah,
-        satuan: item.satuan,
-        harga: item.estimasiTotal || 0,
-        hargaSatuan: item.jumlah > 0 && item.estimasiTotal ? Math.round(item.estimasiTotal / item.jumlah) : 0,
-        statusPembayaran: 'Lunas',
-        supplier: item.supplier || 'Toko Bahan',
-        keterangan: `Dicatat dari Daftar Belanja Sheet 4: ${item.catatan || '-'}`,
-        nomorNota: `NOTA-${Date.now().toString().slice(-5)}`,
-        createdAt: new Date().toISOString()
-      };
-
-      const updatedBatches = [newBatch, ...currentBatches];
-      localStorage.setItem('aruskas_cogs_incoming_batches', JSON.stringify(updatedBatches));
-
-      // Mark the shopping item as purchased - keeping tanggal & namaBahan 100% invariant
-      const updatedItems = items.map(i => {
-        if (i.id === item.id) {
-          return {
-            ...i,
-            tanggal: i.tanggal, // Kolom tanggal TIDAK BERUBAH
-            namaBahan: i.namaBahan, // Kolom nama bahan TIDAK BERUBAH
-            status: 'sudah_dibeli' as ShoppingStatus,
-            checked: true,
-            updatedAt: new Date().toISOString()
-          };
-        }
-        return i;
-      });
-      setItems(updatedItems);
-      localStorage.setItem(SHOPPING_LIST_STORAGE_KEY, JSON.stringify(updatedItems));
-
-      // Targeted status update in spreadsheet - preserves IMPORTRANGE formula and columns Tanggal & Nama Bahan
-      if (spreadsheetId && token) {
-        setIsSyncingCloud(true);
-        updateShoppingItemStatusInSheet4(spreadsheetId, { ...item, status: 'sudah_dibeli' }, 'sudah_dibeli', token, activeTabName)
-          .then(success => {
-            if (success) {
-              const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-              setLastSyncTime(timeStr);
-            }
-          })
-          .catch(err => {
-            console.error("Failed to update status cell in sheet:", err);
-          })
-          .finally(() => {
-            setIsSyncingCloud(false);
-          });
-      }
-
-      showToast(`🎉 "${item.namaBahan}" berhasil dicatat ke Modul Barang Masuk & status ditandai Sudah Dibeli!`, 'success');
-    } catch (err: any) {
-      console.error(err);
-      alert('Gagal mencatat ke Barang Masuk.');
-    }
-  };
-
   // Copy WhatsApp Shopping List
   const handleCopyWhatsApp = () => {
     const waText = generateWhatsAppShoppingText(items);
@@ -1206,19 +1135,6 @@ export default function ShoppingReportPage({
                       {/* Actions */}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end space-x-1.5">
-                          {/* 1-Click: Catat ke Barang Masuk */}
-                          {!isDone && (
-                            <button
-                              type="button"
-                              onClick={() => handleDirectRecordToIncomingGoods(item)}
-                              className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[10.5px] font-black transition cursor-pointer flex items-center space-x-1 shadow-2xs"
-                              title="Tandai sudah dibeli dan otomatis simpan ke Modul Barang Masuk"
-                            >
-                              <PackagePlus className="h-3 w-3 text-emerald-700" />
-                              <span className="hidden sm:inline">Catat Masuk</span>
-                            </button>
-                          )}
-
                           {/* Edit */}
                           <button
                             type="button"

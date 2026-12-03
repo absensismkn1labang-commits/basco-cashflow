@@ -1753,6 +1753,12 @@ export async function saveIngredientsToSheet(spreadsheetId: string, ingredients:
 
 // --- BARANG / BAHAN MASUK (INCOMING INGREDIENTS / PURCHASES) SYNC ---
 const DUMMY_INCOMING_IDS = new Set(['in-batch-1', 'in-batch-2', 'in-batch-3']);
+const isSheet4AutoBatch = (b: any): boolean => {
+  if (!b) return true;
+  const kat = String(b.kategori || '').trim().toLowerCase();
+  const ket = String(b.keterangan || '').trim().toLowerCase();
+  return kat === 'sheet 4 (kolom c)' || ket.startsWith('dicatat dari daftar belanja sheet 4');
+};
 
 export async function fetchIncomingBatchesFromSheet(
   spreadsheetId: string,
@@ -1788,6 +1794,7 @@ export async function fetchIncomingBatchesFromSheet(
         if (DUMMY_INCOMING_IDS.has(rawId)) continue;
         const itemId = rawId || `sheet-in-${i}`;
         if (deletedSet.has(itemId)) continue;
+        if (isSheet4AutoBatch({ kategori: row[4], keterangan: row[11] })) continue;
 
         const berat = parseSheetNumber(row[5]);
         const harga = parseSheetNumber(row[7]);
@@ -1816,7 +1823,9 @@ export async function fetchIncomingBatchesFromSheet(
     }
 
     const cloudItems = Array.isArray(cloudSlot?.items)
-      ? cloudSlot!.items!.filter((b) => b && b.id && !DUMMY_INCOMING_IDS.has(b.id) && !deletedSet.has(b.id))
+      ? cloudSlot!.items!.filter(
+          (b) => b && b.id && !DUMMY_INCOMING_IDS.has(b.id) && !deletedSet.has(b.id) && !isSheet4AutoBatch(b)
+        )
       : [];
 
     // Merge sheetItems (primary spreadsheet source of truth) with any newer/unsynced cloudItems
@@ -1876,7 +1885,7 @@ export async function saveIncomingBatchesToSheet(
 ): Promise<boolean> {
   try {
     const cleanBatches = (batches || [])
-      .filter((b) => b && !DUMMY_INCOMING_IDS.has(b.id))
+      .filter((b) => b && !DUMMY_INCOMING_IDS.has(b.id) && !isSheet4AutoBatch(b))
       .map((b) => ({
         ...b,
         tanggal: normalizeDateString(b.tanggal || new Date().toISOString().split('T')[0]),
