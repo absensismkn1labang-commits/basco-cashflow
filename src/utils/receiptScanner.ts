@@ -3,6 +3,7 @@ export interface ReceiptMenuRef {
   nama: string;
   kategori?: string;
   hargaJual?: number;
+  aliases?: string[];
 }
 
 export interface ScannedReceiptMenuItem {
@@ -244,10 +245,13 @@ export function matchReceiptMenuName(
 
   let best: { menu: ReceiptMenuRef; score: number } | null = null;
   for (const menu of menuCatalog) {
-    const targetNorm = normalizeMenuText(menu.nama);
-    const score = scoreMenuMatch(queryNorm, targetNorm);
-    if (!best || score > best.score) {
-      best = { menu, score };
+    const namesToCheck = [menu.nama, ...(Array.isArray(menu.aliases) ? menu.aliases : [])].filter(Boolean);
+    for (const candidate of namesToCheck) {
+      const targetNorm = normalizeMenuText(candidate);
+      const score = scoreMenuMatch(queryNorm, targetNorm);
+      if (!best || score > best.score) {
+        best = { menu, score };
+      }
     }
   }
 
@@ -439,6 +443,19 @@ export function parseOcrReceiptText(
 
     if (isNoiseReceiptLine(line)) continue;
 
+    // Skip CSV / table header rows ("Nama Menu,Jumlah Terjual", "Menu;Qty", etc.)
+    if (/^(?:nama\s*menu|menu|item|produk|barang)\s*[,;\t|]\s*(?:jumlah|qty|terjual|porsi|total)/i.test(line)) {
+      continue;
+    }
+
+    // Pattern 0: CSV / Delimited ("Air Mineral,9", "Tubruk mini;6", "Americano Iced\t4")
+    const delimitedMatch = line.match(/^(.+?)\s*[,;\t|]\s*(\d{1,4})(?:\s*(?:pcs|cup|cups|porsi|qty))?\s*$/i);
+    if (delimitedMatch) {
+      const qty = parseInt(delimitedMatch[2], 10) || 0;
+      recordExtractedLine(delimitedMatch[1], qty);
+      continue;
+    }
+
     // Pattern 1: Leading qty ("5x Es Kopi Susu", "5 x Es Kopi Susu", "5 Es Kopi Susu 95.000")
     const leadXMatch = line.match(/^(?:\d{1,2}\s*[.)]\s+)?(\d{1,3})\s*[x×*]\s+(.+)$/i);
     if (leadXMatch) {
@@ -611,4 +628,25 @@ export async function scanSalesReceiptImage(
   } finally {
     await worker.terminate().catch(() => {});
   }
+}
+
+/** Parse pasted sales text / CSV lines directly into matched menu items without needing an image. */
+export function parseSalesTextToResult(
+  rawText: string,
+  menuCatalog: ReceiptMenuRef[]
+): ReceiptScanResult {
+  const parsed = parseOcrReceiptText(rawText, menuCatalog);
+  const totalQty = parsed.items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  return {
+    engineUsed: 'AI Pembaca Text Penjualan',
+    previewUrl: '',
+    tanggal: parsed.tanggal,
+    items: parsed.items,
+    unmatched: parsed.unmatched,
+    rawSummary:
+      parsed.items.length > 0
+        ? `${parsed.items.length} menu (${totalQty} porsi) berhasil dibaca dari teks`
+        : 'Tidak ada nama menu yang cocok dari teks',
+    rawText,
+  };
 }
