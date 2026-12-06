@@ -62,6 +62,7 @@ export default function CafeRatioSettingsModal({
   const [newRatioTargetPct, setNewRatioTargetPct] = useState<number>(5);
   const [newRatioComparison, setNewRatioComparison] = useState<'max' | 'min'>('max');
   const [newRatioCategories, setNewRatioCategories] = useState<string[]>([]);
+  const [customCatSearch, setCustomCatSearch] = useState('');
 
   const handleAddCustomRatio = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,15 +75,31 @@ export default function CafeRatioSettingsModal({
       comparison: newRatioComparison,
       categories: newRatioCategories
     };
-    setDraftConfig(prev => ({
-      ...prev,
-      mode: 'manual',
-      customRatios: [...(prev.customRatios || []), newItem]
-    }));
+    setDraftConfig(prev => {
+      const movedSet = new Set(newRatioCategories);
+      const nextMapping = { ...(prev.categoryMapping || {}) };
+      const explicitSet = new Set(prev.explicitOtherCategories || []);
+      newRatioCategories.forEach(cat => {
+        nextMapping[cat] = 'other';
+        explicitSet.add(cat);
+      });
+      const nextCustom = (prev.customRatios || []).map(cr => ({
+        ...cr,
+        categories: (cr.categories || []).filter(c => !movedSet.has(c))
+      }));
+      return {
+        ...prev,
+        mode: 'manual',
+        categoryMapping: nextMapping,
+        explicitOtherCategories: Array.from(explicitSet),
+        customRatios: [...nextCustom, newItem]
+      };
+    });
     setNewRatioName('');
     setNewRatioTargetPct(5);
     setNewRatioComparison('max');
     setNewRatioCategories([]);
+    setCustomCatSearch('');
   };
 
   const handleUpdateCustomRatio = (id: string, patch: Partial<CustomCafeRatio>) => {
@@ -94,18 +111,39 @@ export default function CafeRatioSettingsModal({
   };
 
   const handleToggleCustomRatioCategory = (id: string, catName: string) => {
-    setDraftConfig(prev => ({
-      ...prev,
-      mode: 'manual',
-      customRatios: (prev.customRatios || []).map(r => {
-        if (r.id !== id) return r;
-        const exists = r.categories.includes(catName);
-        return {
-          ...r,
-          categories: exists ? r.categories.filter(c => c !== catName) : [...r.categories, catName]
-        };
-      })
-    }));
+    setDraftConfig(prev => {
+      const targetRatio = (prev.customRatios || []).find(r => r.id === id);
+      const isAdding = targetRatio ? !targetRatio.categories.includes(catName) : true;
+      const nextMapping = { ...(prev.categoryMapping || {}) };
+      const explicitSet = new Set(prev.explicitOtherCategories || []);
+
+      if (isAdding) {
+        nextMapping[catName] = 'other';
+        explicitSet.add(catName);
+      }
+
+      const nextCustom = (prev.customRatios || []).map(r => {
+        if (r.id === id) {
+          const exists = r.categories.includes(catName);
+          return {
+            ...r,
+            categories: exists ? r.categories.filter(c => c !== catName) : [...r.categories, catName]
+          };
+        }
+        // Prevent double-counting across multiple custom ratios
+        return isAdding
+          ? { ...r, categories: r.categories.filter(c => c !== catName) }
+          : r;
+      });
+
+      return {
+        ...prev,
+        mode: 'manual',
+        categoryMapping: nextMapping,
+        explicitOtherCategories: Array.from(explicitSet),
+        customRatios: nextCustom
+      };
+    });
   };
 
   const handleDeleteCustomRatio = (id: string) => {
@@ -1406,12 +1444,25 @@ export default function CafeRatioSettingsModal({
                 </div>
 
                 <div>
-                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1.5">
-                    Pilih Kategori Pengeluaran yang Dihitung ke Rasio Ini ({newRatioCategories.length} dipilih):
-                  </label>
-                  <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200">
-                    {expenseCategories.map(item => {
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-[10.5px] font-bold text-slate-600">
+                      Pilih Kategori Pengeluaran ({newRatioCategories.length} dipilih — otomatis dipindahkan agar tidak dihitung ganda):
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Cari kategori..."
+                      value={customCatSearch}
+                      onChange={e => setCustomCatSearch(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium focus:bg-white focus:outline-none focus:border-teal-500 w-44"
+                    />
+                  </div>
+                  <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200">
+                    {expenseCategories
+                      .filter(item => !customCatSearch.trim() || item.name.toLowerCase().includes(customCatSearch.toLowerCase()))
+                      .map(item => {
                       const checked = newRatioCategories.includes(item.name);
+                      const grp = activeMapping[item.name] || 'other';
+                      const grpLabel = grp !== 'other' ? CAFE_RATIO_GROUP_INFO[grp]?.shortLabel : '';
                       return (
                         <label
                           key={item.name}
@@ -1428,9 +1479,14 @@ export default function CafeRatioSettingsModal({
                                   prev.includes(item.name) ? prev.filter(c => c !== item.name) : [...prev, item.name]
                                 );
                               }}
-                              className="h-3.5 w-3.5 rounded text-teal-600"
+                              className="h-3.5 w-3.5 rounded text-teal-600 shrink-0"
                             />
                             <span className="truncate">{item.name}</span>
+                            {grpLabel && !checked && (
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 shrink-0">
+                                {grpLabel}
+                              </span>
+                            )}
                           </div>
                           <span className="text-[10px] font-mono text-slate-500 shrink-0 ml-1">
                             {formatRupiah(item.totalAmount)}
@@ -1566,9 +1622,25 @@ export default function CafeRatioSettingsModal({
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2">
-                  {expenseCategories.map(item => {
+                <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <span className="text-[11px] font-bold text-slate-600">
+                      {(cr.categories || []).length} kategori terpilih (otomatis dipindahkan agar tidak terhitung ganda)
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Cari kategori..."
+                      value={customCatSearch}
+                      onChange={e => setCustomCatSearch(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:outline-none focus:border-teal-500 w-48"
+                    />
+                  </div>
+                  {expenseCategories
+                    .filter(item => !customCatSearch.trim() || item.name.toLowerCase().includes(customCatSearch.toLowerCase()))
+                    .map(item => {
                     const isAssigned = (cr.categories || []).includes(item.name);
+                    const grp = activeMapping[item.name] || 'other';
+                    const grpLabel = grp !== 'other' ? CAFE_RATIO_GROUP_INFO[grp]?.shortLabel : '';
                     return (
                       <label
                         key={item.name}
@@ -1586,7 +1658,14 @@ export default function CafeRatioSettingsModal({
                             className="h-4 w-4 rounded text-teal-600 focus:ring-teal-500"
                           />
                           <div>
-                            <span className="text-xs font-bold text-slate-900 block">{item.name}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900">{item.name}</span>
+                              {grpLabel && !isAssigned && (
+                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 font-semibold">
+                                  Saat ini: {grpLabel}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-slate-400 font-mono">{item.count} transaksi</span>
                           </div>
                         </div>

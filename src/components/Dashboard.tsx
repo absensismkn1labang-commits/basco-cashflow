@@ -532,10 +532,33 @@ export default function Dashboard({
   const [isRatioSettingsModalOpen, setIsRatioSettingsModalOpen] = useState(false);
   const [ratioModalInitialTab, setRatioModalInitialTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios'>('all_table');
   const [expandedCustomRatios, setExpandedCustomRatios] = useState<Record<string, boolean>>({});
+  const [editingTargetKey, setEditingTargetKey] = useState<string | null>(null);
+  const [tempTargetValue, setTempTargetValue] = useState<string>('');
 
   const openRatioModalWithTab = (tab: 'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios') => {
     setRatioModalInitialTab(tab);
     setIsRatioSettingsModalOpen(true);
+  };
+
+  const handleQuickSaveTargetPct = (key: string) => {
+    const parsed = parseFloat(tempTargetValue.replace(',', '.'));
+    if (!isNaN(parsed) && parsed > 0 && parsed <= 100) {
+      const val = Math.round(parsed * 10) / 10;
+      if (key === 'cogs') handleSaveRatioConfig({ ...ratioConfig, targetCogsPct: val });
+      else if (key === 'wages') handleSaveRatioConfig({ ...ratioConfig, targetWagesPct: val });
+      else if (key === 'operasional') handleSaveRatioConfig({ ...ratioConfig, targetOperasionalPct: val });
+      else if (key === 'net_profit') handleSaveRatioConfig({ ...ratioConfig, targetNetProfitPct: val });
+      else if (key.startsWith('custom:')) {
+        const customId = key.slice('custom:'.length);
+        handleSaveRatioConfig({
+          ...ratioConfig,
+          customRatios: (ratioConfig.customRatios || []).map(cr =>
+            cr.id === customId ? { ...cr, targetPct: val } : cr
+          )
+        });
+      }
+    }
+    setEditingTargetKey(null);
   };
 
   const targetCogsPct = ratioConfig.targetCogsPct ?? 35;
@@ -633,9 +656,16 @@ export default function Dashboard({
     let mounted = true;
     loadCloudSlot<CafeRatioCategoryConfig>('ratio_config').then(cloudCfg => {
       if (mounted && cloudCfg && typeof cloudCfg === 'object') {
-        const merged = { ...DEFAULT_CAFE_RATIO_CONFIG, ...cloudCfg };
-        setRatioConfig(merged);
-        localStorage.setItem('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
+        setRatioConfig(prev => {
+          const localUpdatedAt = prev?.updatedAt || 0;
+          const cloudUpdatedAt = cloudCfg?.updatedAt || 0;
+          if (localUpdatedAt > cloudUpdatedAt) {
+            return prev;
+          }
+          const merged = { ...DEFAULT_CAFE_RATIO_CONFIG, ...cloudCfg };
+          localStorage.setItem('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
+          return merged;
+        });
       }
     }).catch(() => {});
 
@@ -661,7 +691,11 @@ export default function Dashboard({
   };
 
   const handleSaveRatioConfig = (newConfig: CafeRatioCategoryConfig) => {
-    const merged = { ...DEFAULT_CAFE_RATIO_CONFIG, ...newConfig };
+    const merged: CafeRatioCategoryConfig = {
+      ...DEFAULT_CAFE_RATIO_CONFIG,
+      ...newConfig,
+      updatedAt: Date.now()
+    };
     setRatioConfig(merged);
     localStorage.setItem('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
     saveCloudSlot('ratio_config', merged).catch(() => {});
@@ -2481,9 +2515,6 @@ export default function Dashboard({
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span>Atur Kategori Rasio</span>
             </button>
-            <div className="text-[10px] bg-amber-100 text-amber-900 px-2.5 py-1.5 rounded font-bold uppercase tracking-wider border border-amber-200">
-              Standar Industri F&B
-            </div>
           </div>
         </div>
 
@@ -2505,14 +2536,32 @@ export default function Dashboard({
                     <span>atur</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openRatioModalWithTab('cogs')}
-                  className="text-slate-500 hover:text-amber-700 font-mono hover:underline cursor-pointer"
-                  title="Klik untuk ubah Target HPP (%)"
-                >
-                  Target: &lt;{targetCogsPct}%
-                </button>
+                {editingTargetKey === 'cogs' ? (
+                  <form onSubmit={(e) => { e.preventDefault(); handleQuickSaveTargetPct('cogs'); }} className="flex items-center gap-1">
+                    <span className="font-mono text-slate-600">&lt;</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      max="100"
+                      autoFocus
+                      value={tempTargetValue}
+                      onChange={e => setTempTargetValue(e.target.value)}
+                      onBlur={() => handleQuickSaveTargetPct('cogs')}
+                      className="w-12 px-1 py-0.5 border border-amber-400 rounded text-[10px] font-mono text-slate-900 bg-white focus:outline-none"
+                    />
+                    <span className="font-mono text-slate-600">%</span>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingTargetKey('cogs'); setTempTargetValue(String(targetCogsPct)); }}
+                    className="text-slate-500 hover:text-amber-700 font-mono hover:underline cursor-pointer"
+                    title="Klik untuk ubah cepat Target HPP (%)"
+                  >
+                    Target: &lt;{targetCogsPct}% ✎
+                  </button>
+                )}
               </div>
               <div className="flex items-baseline space-x-2">
                 <span className="text-2xl font-black text-slate-800">{cafeMetrics.cogsRatio}%</span>
@@ -2664,14 +2713,32 @@ export default function Dashboard({
                     <span>atur</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openRatioModalWithTab('wages')}
-                  className="text-slate-500 hover:text-indigo-700 font-mono hover:underline cursor-pointer"
-                  title="Klik untuk ubah Target Gaji (%)"
-                >
-                  Target: &le;{targetWagesPct}%
-                </button>
+                {editingTargetKey === 'wages' ? (
+                  <form onSubmit={(e) => { e.preventDefault(); handleQuickSaveTargetPct('wages'); }} className="flex items-center gap-1">
+                    <span className="font-mono text-slate-600">&le;</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      max="100"
+                      autoFocus
+                      value={tempTargetValue}
+                      onChange={e => setTempTargetValue(e.target.value)}
+                      onBlur={() => handleQuickSaveTargetPct('wages')}
+                      className="w-12 px-1 py-0.5 border border-indigo-400 rounded text-[10px] font-mono text-slate-900 bg-white focus:outline-none"
+                    />
+                    <span className="font-mono text-slate-600">%</span>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingTargetKey('wages'); setTempTargetValue(String(targetWagesPct)); }}
+                    className="text-slate-500 hover:text-indigo-700 font-mono hover:underline cursor-pointer"
+                    title="Klik untuk ubah cepat Target (%)"
+                  >
+                    Target: &le;{targetWagesPct}% ✎
+                  </button>
+                )}
               </div>
               <div className="flex items-baseline space-x-2">
                 <span className="text-2xl font-black text-slate-800">{cafeMetrics.wagesRatio}%</span>
@@ -2694,7 +2761,7 @@ export default function Dashboard({
               </div>
             </div>
             <div className="text-[10px] text-slate-500 font-bold mt-3 border-t border-slate-100 pt-2 flex justify-between items-center">
-              <span>Gaji Barista:</span>
+              <span>Total {ratioConfig.labelWages || 'Gaji & Staff'}:</span>
               <span className="font-mono text-slate-700">{formatRupiah(cafeMetrics.totalWages)}</span>
             </div>
 
@@ -2776,14 +2843,32 @@ export default function Dashboard({
                     <span>atur</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openRatioModalWithTab('operasional')}
-                  className="text-slate-500 hover:text-rose-700 font-mono hover:underline cursor-pointer"
-                  title="Klik untuk ubah Target Operasional (%)"
-                >
-                  Target: &lt;{targetOperasionalPct}%
-                </button>
+                {editingTargetKey === 'operasional' ? (
+                  <form onSubmit={(e) => { e.preventDefault(); handleQuickSaveTargetPct('operasional'); }} className="flex items-center gap-1">
+                    <span className="font-mono text-slate-600">&lt;</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      max="100"
+                      autoFocus
+                      value={tempTargetValue}
+                      onChange={e => setTempTargetValue(e.target.value)}
+                      onBlur={() => handleQuickSaveTargetPct('operasional')}
+                      className="w-12 px-1 py-0.5 border border-rose-400 rounded text-[10px] font-mono text-slate-900 bg-white focus:outline-none"
+                    />
+                    <span className="font-mono text-slate-600">%</span>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingTargetKey('operasional'); setTempTargetValue(String(targetOperasionalPct)); }}
+                    className="text-slate-500 hover:text-rose-700 font-mono hover:underline cursor-pointer"
+                    title="Klik untuk ubah cepat Target (%)"
+                  >
+                    Target: &lt;{targetOperasionalPct}% ✎
+                  </button>
+                )}
               </div>
               <div className="flex items-baseline space-x-2">
                 <span className="text-2xl font-black text-slate-800">{cafeMetrics.operasionalRatio}%</span>
@@ -2806,7 +2891,7 @@ export default function Dashboard({
               </div>
             </div>
             <div className="text-[10px] text-slate-500 font-bold mt-3 border-t border-slate-100 pt-2 flex justify-between items-center">
-              <span>Biaya Sewa & Listrik:</span>
+              <span>Total {ratioConfig.labelOperasional || 'Operasional & Sewa'}:</span>
               <span className="font-mono text-slate-700">{formatRupiah(cafeMetrics.totalOperasional)}</span>
             </div>
 
@@ -2888,14 +2973,32 @@ export default function Dashboard({
                     <span>atur</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openRatioModalWithTab('sales')}
-                  className="text-slate-500 hover:text-emerald-700 font-mono hover:underline cursor-pointer"
-                  title="Klik untuk ubah Target Nett Profit (%)"
-                >
-                  Target: &gt;{targetNetProfitPct}%
-                </button>
+                {editingTargetKey === 'net_profit' ? (
+                  <form onSubmit={(e) => { e.preventDefault(); handleQuickSaveTargetPct('net_profit'); }} className="flex items-center gap-1">
+                    <span className="font-mono text-slate-600">&gt;</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      max="100"
+                      autoFocus
+                      value={tempTargetValue}
+                      onChange={e => setTempTargetValue(e.target.value)}
+                      onBlur={() => handleQuickSaveTargetPct('net_profit')}
+                      className="w-12 px-1 py-0.5 border border-emerald-400 rounded text-[10px] font-mono text-slate-900 bg-white focus:outline-none"
+                    />
+                    <span className="font-mono text-slate-600">%</span>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingTargetKey('net_profit'); setTempTargetValue(String(targetNetProfitPct)); }}
+                    className="text-slate-500 hover:text-emerald-700 font-mono hover:underline cursor-pointer"
+                    title="Klik untuk ubah cepat Target (%)"
+                  >
+                    Target: &gt;{targetNetProfitPct}% ✎
+                  </button>
+                )}
               </div>
               <div className="flex items-baseline space-x-2">
                 <span className={`text-2xl font-black ${cafeMetrics.netProfitMargin >= 0 ? 'text-slate-800' : 'text-red-600'}`}>
@@ -3052,14 +3155,32 @@ export default function Dashboard({
                         <span>atur</span>
                       </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openRatioModalWithTab('custom_ratios')}
-                      className="text-slate-500 hover:text-teal-700 font-mono hover:underline cursor-pointer shrink-0"
-                      title="Klik untuk ubah Target (%)"
-                    >
-                      Target: {cr.comparison === 'min' ? '>' : '<'}{cr.targetPct}%
-                    </button>
+                    {editingTargetKey === `custom:${cr.id}` ? (
+                      <form onSubmit={(e) => { e.preventDefault(); handleQuickSaveTargetPct(`custom:${cr.id}`); }} className="flex items-center gap-1 shrink-0">
+                        <span className="font-mono text-slate-600">{cr.comparison === 'min' ? '>' : '<'}</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0.1"
+                          max="100"
+                          autoFocus
+                          value={tempTargetValue}
+                          onChange={e => setTempTargetValue(e.target.value)}
+                          onBlur={() => handleQuickSaveTargetPct(`custom:${cr.id}`)}
+                          className="w-12 px-1 py-0.5 border border-teal-400 rounded text-[10px] font-mono text-slate-900 bg-white focus:outline-none"
+                        />
+                        <span className="font-mono text-slate-600">%</span>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { setEditingTargetKey(`custom:${cr.id}`); setTempTargetValue(String(cr.targetPct)); }}
+                        className="text-slate-500 hover:text-teal-700 font-mono hover:underline cursor-pointer shrink-0"
+                        title="Klik untuk ubah cepat Target (%)"
+                      >
+                        Target: {cr.comparison === 'min' ? '>' : '<'}{cr.targetPct}% ✎
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-baseline space-x-2">
@@ -3126,46 +3247,65 @@ export default function Dashboard({
 
         {/* RATIO EXCEEDANCE ACTIONABLE ALERTS */}
         {(() => {
+          const hiddenSet = new Set(ratioConfig.hiddenDefaultRatios || []);
           const alerts: { id: string; title: string; detail: string; action: string; severity: 'rose' | 'amber' }[] = [];
-          if (cafeMetrics.cogsRatio > targetCogsPct) {
+          if (!hiddenSet.has('cogs') && cafeMetrics.cogsRatio > targetCogsPct) {
+            const label = ratioConfig.labelCogs || 'Rasio HPP (COGS)';
             const excessCogs = cafeMetrics.totalSales > 0
               ? Math.max(0, Math.round(cafeMetrics.totalCOGS - (cafeMetrics.totalSales * targetCogsPct) / 100))
               : 0;
             alerts.push({
               id: 'cogs',
-              title: `Rasio HPP (COGS) ${cafeMetrics.cogsRatio.toFixed(1)}% — melebihi batas ${targetCogsPct}%`,
+              title: `${label} ${cafeMetrics.cogsRatio.toFixed(1)}% — melebihi batas ${targetCogsPct}%`,
               detail: excessCogs > 0 ? `Kelebihan belanja/COGS sekitar ${formatRupiah(excessCogs)} dari target.` : 'Penggunaan/pembelian bahan baku melebihi porsi ideal.',
               action: 'Saran: Kurangi belanja bahan baku minggu ini, habiskan stok gudang terlebih dahulu, dan cek ulang takaran resep.',
               severity: cafeMetrics.cogsRatio > targetCogsPct + 5 ? 'rose' : 'amber',
             });
           }
-          if (cafeMetrics.wagesRatio > targetWagesPct) {
+          if (!hiddenSet.has('wages') && cafeMetrics.wagesRatio > targetWagesPct) {
+            const label = ratioConfig.labelWages || 'Rasio Gaji & Staff';
             alerts.push({
               id: 'wages',
-              title: `Rasio Gaji & Staff ${cafeMetrics.wagesRatio.toFixed(1)}% — melebihi batas ${targetWagesPct}%`,
-              detail: 'Beban gaji terlalu tinggi dibanding omset periode ini.',
+              title: `${label} ${cafeMetrics.wagesRatio.toFixed(1)}% — melebihi batas ${targetWagesPct}%`,
+              detail: 'Beban terlalu tinggi dibanding omset periode ini.',
               action: 'Saran: Kurangi jam lembur dan rapikan jadwal shift barista di jam sepi.',
               severity: cafeMetrics.wagesRatio > targetWagesPct + 5 ? 'rose' : 'amber',
             });
           }
-          if (cafeMetrics.operasionalRatio > targetOperasionalPct) {
+          if (!hiddenSet.has('operasional') && cafeMetrics.operasionalRatio > targetOperasionalPct) {
+            const label = ratioConfig.labelOperasional || 'Rasio Operasional & Sewa';
             alerts.push({
               id: 'opex',
-              title: `Rasio Operasional & Sewa ${cafeMetrics.operasionalRatio.toFixed(1)}% — melebihi batas ${targetOperasionalPct}%`,
+              title: `${label} ${cafeMetrics.operasionalRatio.toFixed(1)}% — melebihi batas ${targetOperasionalPct}%`,
               detail: 'Biaya operasional & utilitas melebihi ambang batas target.',
               action: 'Saran: Tunda pembelian perlengkapan non-mendesak minggu ini dan kontrol biaya listrik/air/maintenance.',
               severity: cafeMetrics.operasionalRatio > targetOperasionalPct + 5 ? 'rose' : 'amber',
             });
           }
-          if (cafeMetrics.totalSales > 0 && cafeMetrics.netProfitMargin < targetNetProfitPct) {
+          if (!hiddenSet.has('net_profit') && cafeMetrics.totalSales > 0 && cafeMetrics.netProfitMargin < targetNetProfitPct) {
+            const label = ratioConfig.labelNetProfit || 'Nett Profit Margin';
             alerts.push({
               id: 'netprofit',
-              title: `Nett Profit Margin ${cafeMetrics.netProfitMargin.toFixed(1)}% — di bawah target ${targetNetProfitPct}%`,
+              title: `${label} ${cafeMetrics.netProfitMargin.toFixed(1)}% — di bawah target ${targetNetProfitPct}%`,
               detail: cafeMetrics.netProfitMargin < 0 ? 'Saat ini kondisi rugi bersih.' : 'Laba bersih masih tipis.',
               action: 'Saran: Tahan belanja bahan & biaya tambahan minggu ini, fokuskan promo pada menu margin tinggi.',
               severity: cafeMetrics.netProfitMargin < 0 ? 'rose' : 'amber',
             });
           }
+          (cafeMetrics.customRatios || []).forEach(cr => {
+            const exceeded = cr.comparison === 'min'
+              ? (cafeMetrics.totalSales > 0 && cr.ratio < cr.targetPct)
+              : cr.ratio > cr.targetPct;
+            if (exceeded) {
+              alerts.push({
+                id: `custom-${cr.id}`,
+                title: `${cr.name} ${cr.ratio.toFixed(1)}% — ${cr.comparison === 'min' ? `di bawah target ${cr.targetPct}%` : `melebihi batas ${cr.targetPct}%`}`,
+                detail: `Total pengeluaran kategori ini mencapai ${formatRupiah(cr.totalAmount)}.`,
+                action: 'Saran: Tinjau rincian transaksi pada card rasio ini dan kendalikan pengeluaran terkait.',
+                severity: Math.abs(cr.ratio - cr.targetPct) > 5 ? 'rose' : 'amber',
+              });
+            }
+          });
 
           if (alerts.length === 0) return null;
           return (
