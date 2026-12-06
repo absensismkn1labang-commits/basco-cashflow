@@ -530,9 +530,10 @@ export default function Dashboard({
     return DEFAULT_CAFE_RATIO_CONFIG;
   });
   const [isRatioSettingsModalOpen, setIsRatioSettingsModalOpen] = useState(false);
-  const [ratioModalInitialTab, setRatioModalInitialTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo'>('all_table');
+  const [ratioModalInitialTab, setRatioModalInitialTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios'>('all_table');
+  const [expandedCustomRatios, setExpandedCustomRatios] = useState<Record<string, boolean>>({});
 
-  const openRatioModalWithTab = (tab: 'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo') => {
+  const openRatioModalWithTab = (tab: 'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios') => {
     setRatioModalInitialTab(tab);
     setIsRatioSettingsModalOpen(true);
   };
@@ -2464,6 +2465,15 @@ export default function Dashboard({
           <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
             <button
               type="button"
+              onClick={() => openRatioModalWithTab('custom_ratios')}
+              className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-98 text-white font-black text-xs uppercase tracking-wider rounded shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
+              title="Tambah rasio baru dan atur target persentasenya secara manual"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Tambah Rasio (%)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => openRatioModalWithTab('all_table')}
               className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-98 text-white font-black text-xs uppercase tracking-wider rounded shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
               title="Atur pemilihan kategori rasio gaji, HPP, operasional, dll. secara manual"
@@ -3007,6 +3017,103 @@ export default function Dashboard({
               </div>
             )}
           </div>
+
+          {/* CUSTOM USER-DEFINED RATIO CARDS */}
+          {(cafeMetrics.customRatios || []).map((cr) => {
+            const isHealthy = cr.comparison === 'min'
+              ? cr.ratio >= cr.targetPct
+              : cr.ratio <= cr.targetPct;
+            const isWarning = cr.comparison === 'min'
+              ? cr.ratio >= cr.targetPct - 5
+              : cr.ratio <= cr.targetPct + 5;
+            const isExpanded = !!expandedCustomRatios[cr.id];
+
+            return (
+              <div key={cr.id} className="bg-white p-4 rounded border border-teal-200 flex flex-col justify-between h-fit">
+                <div>
+                  <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1 gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate text-teal-900">{cr.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => openRatioModalWithTab('custom_ratios')}
+                        className="text-teal-700 hover:text-teal-900 font-bold lowercase text-[10px] flex items-center gap-0.5 hover:underline cursor-pointer shrink-0"
+                        title="Ubah nama, kategori, atau target %"
+                      >
+                        <SlidersHorizontal className="h-2.5 w-2.5" />
+                        <span>atur</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openRatioModalWithTab('custom_ratios')}
+                      className="text-slate-500 hover:text-teal-700 font-mono hover:underline cursor-pointer shrink-0"
+                      title="Klik untuk ubah Target (%)"
+                    >
+                      Target: {cr.comparison === 'min' ? '>' : '<'}{cr.targetPct}%
+                    </button>
+                  </div>
+
+                  <div className="flex items-baseline space-x-2">
+                    <span className="text-2xl font-black text-slate-800">{cr.ratio}%</span>
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-wide ${
+                      isHealthy
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : isWarning
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-red-100 text-red-800'
+                    }`}>
+                      {isHealthy ? 'Sehat' : isWarning ? 'Waspada' : 'Tinggi'}
+                    </span>
+                  </div>
+
+                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-3">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        isHealthy ? 'bg-emerald-500' : isWarning ? 'bg-amber-500' : 'bg-red-500'
+                      }`}
+                      style={{ width: `${Math.min(Math.max(cr.ratio, 0), 100)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="text-[10px] text-slate-500 font-bold mt-3 border-t border-slate-100 pt-2 flex justify-between items-center">
+                  <span>Total ({cr.categories.length} kategori):</span>
+                  <span className="font-mono text-slate-700">{formatRupiah(cr.totalAmount)}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setExpandedCustomRatios(prev => ({ ...prev, [cr.id]: !prev[cr.id] }))}
+                  className="mt-2.5 text-[9px] text-teal-700 hover:text-teal-900 font-bold uppercase tracking-wider flex items-center gap-1 justify-center border border-teal-200/70 hover:border-teal-300 bg-teal-50/40 hover:bg-teal-50 py-1.5 px-2 rounded transition duration-200 w-full cursor-pointer"
+                >
+                  {isExpanded ? '▲ Sembunyikan Rincian' : '▼ Tampilkan Rincian'} ({cr.details.length})
+                </button>
+
+                {isExpanded && (
+                  <div className="mt-3 pt-3 border-t border-slate-100 space-y-2 max-h-52 overflow-y-auto pr-1">
+                    {cr.details.length === 0 ? (
+                      <div className="text-[10px] text-slate-400 italic text-center py-2">
+                        Belum ada transaksi pada kategori terpilih.
+                      </div>
+                    ) : (
+                      cr.details.map((d, idx) => (
+                        <div key={idx} className="bg-slate-50 p-2 rounded border border-slate-100 text-[10px] flex justify-between items-start gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-700 truncate">{d.category}</div>
+                            <div className="text-[9px] text-slate-400">{d.tanggal} • {d.keterangan}</div>
+                          </div>
+                          <span className="font-mono font-bold text-slate-800 shrink-0">
+                            {formatRupiah(d.amount)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* RATIO EXCEEDANCE ACTIONABLE ALERTS */}

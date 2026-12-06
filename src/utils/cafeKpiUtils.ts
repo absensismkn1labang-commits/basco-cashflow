@@ -1,4 +1,4 @@
-import { Transaction, CafeRatioGroup, CafeRatioCategoryConfig } from '../types';
+import { Transaction, CafeRatioGroup, CafeRatioCategoryConfig, CustomCafeRatio } from '../types';
 
 export const DEFAULT_CAFE_RATIO_CONFIG: CafeRatioCategoryConfig = {
   mode: 'auto',
@@ -9,7 +9,8 @@ export const DEFAULT_CAFE_RATIO_CONFIG: CafeRatioCategoryConfig = {
   targetCogsPct: 35,
   targetWagesPct: 25,
   targetOperasionalPct: 20,
-  targetNetProfitPct: 15
+  targetNetProfitPct: 15,
+  customRatios: []
 };
 
 export const CAFE_RATIO_GROUP_INFO: Record<CafeRatioGroup, {
@@ -426,6 +427,12 @@ export function generateAutoCategoryMapping(categories: string[]): Record<string
   return mapping;
 }
 
+export interface CustomRatioMetric extends CustomCafeRatio {
+  totalAmount: number;
+  ratio: number;
+  details: { tanggal: string; category: string; keterangan: string; amount: number }[];
+}
+
 export interface CafeMetricsResult {
   totalSales: number;
   totalCOGS: number;
@@ -451,6 +458,7 @@ export interface CafeMetricsResult {
   cogsDetails: { tanggal: string; category: string; keterangan: string; amount: number; subCategory?: 'Minuman' | 'Food' | 'Snack' }[];
   wagesDetails: { tanggal: string; category: string; keterangan: string; amount: number }[];
   operasionalDetails: { tanggal: string; category: string; keterangan: string; amount: number }[];
+  customRatios: CustomRatioMetric[];
   activeMode: 'auto' | 'manual';
   mappedCount: number;
 }
@@ -591,6 +599,37 @@ export function computeCafeMetricsWithConfig(
   const operatingProfit = totalSales - totalCOGS - totalWages - totalOperasional;
   const operatingProfitMargin = totalSales > 0 ? (operatingProfit / totalSales) * 100 : 0;
 
+  // Compute custom user-defined ratios
+  const customRatios: CustomRatioMetric[] = (config.customRatios || []).map((cr) => {
+    const catSet = new Set((cr.categories || []).map(c => c.trim()));
+    let totalAmount = 0;
+    const details: { tanggal: string; category: string; keterangan: string; amount: number }[] = [];
+
+    transactions.forEach(t => {
+      const expenseAmount = (t.kredit || 0) + (t.kredit2 || 0);
+      if (expenseAmount <= 0) return;
+      const rawCat = (t.jenisPengeluaran || '').trim();
+      const cat1 = (rawCat && rawCat !== '-') ? rawCat : 'Lain-lain';
+      if (catSet.has(cat1)) {
+        totalAmount += expenseAmount;
+        details.push({
+          tanggal: t.tanggal,
+          category: cat1,
+          keterangan: t.keterangan || '-',
+          amount: expenseAmount
+        });
+      }
+    });
+
+    const ratio = totalSales > 0 ? parseFloat(((totalAmount / totalSales) * 100).toFixed(1)) : 0;
+    return {
+      ...cr,
+      totalAmount,
+      ratio,
+      details
+    };
+  });
+
   return {
     totalSales,
     totalCOGS,
@@ -616,6 +655,7 @@ export function computeCafeMetricsWithConfig(
     cogsDetails,
     wagesDetails,
     operasionalDetails,
+    customRatios,
     activeMode: isManual ? 'manual' : 'auto',
     mappedCount
   };

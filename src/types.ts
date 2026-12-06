@@ -57,6 +57,14 @@ export type CafeRatioGroup =
   | 'promo' 
   | 'other';
 
+export interface CustomCafeRatio {
+  id: string;
+  name: string;
+  targetPct: number;
+  comparison: 'max' | 'min';
+  categories: string[];
+}
+
 export interface CafeRatioCategoryConfig {
   mode: 'auto' | 'manual';
   salesMode: 'all_debit' | 'selected_categories';
@@ -67,6 +75,7 @@ export interface CafeRatioCategoryConfig {
   targetWagesPct?: number;
   targetOperasionalPct?: number;
   targetNetProfitPct?: number;
+  customRatios?: CustomCafeRatio[];
 }
 
 // ==========================================

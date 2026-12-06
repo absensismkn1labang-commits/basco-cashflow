@@ -12,9 +12,10 @@ import {
   Layers,
   Percent,
   DollarSign,
-  Plus
+  Plus,
+  Trash2
 } from 'lucide-react';
-import { Transaction, CafeRatioGroup, CafeRatioCategoryConfig } from '../types';
+import { Transaction, CafeRatioGroup, CafeRatioCategoryConfig, CustomCafeRatio } from '../types';
 import { formatRupiah } from '../utils';
 import { 
   CAFE_RATIO_GROUP_INFO, 
@@ -33,7 +34,7 @@ interface CafeRatioSettingsModalProps {
   transactions: Transaction[];
   filteredTransactions?: Transaction[];
   masterCategories?: string[];
-  initialTab?: 'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo';
+  initialTab?: 'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios';
 }
 
 export default function CafeRatioSettingsModal({
@@ -51,10 +52,68 @@ export default function CafeRatioSettingsModal({
     return JSON.parse(JSON.stringify(config || DEFAULT_CAFE_RATIO_CONFIG));
   });
 
-  const [activeTab, setActiveTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios'>(initialTab);
   const [searchFilter, setSearchFilter] = useState('');
   const [customCatInput, setCustomCatInput] = useState('');
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(false);
+
+  // Builder state for adding a new custom ratio
+  const [newRatioName, setNewRatioName] = useState('');
+  const [newRatioTargetPct, setNewRatioTargetPct] = useState<number>(5);
+  const [newRatioComparison, setNewRatioComparison] = useState<'max' | 'min'>('max');
+  const [newRatioCategories, setNewRatioCategories] = useState<string[]>([]);
+
+  const handleAddCustomRatio = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newRatioName.trim();
+    if (!trimmed) return;
+    const newItem: CustomCafeRatio = {
+      id: `ratio-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmed,
+      targetPct: Math.max(0.1, Math.min(100, Number(newRatioTargetPct) || 5)),
+      comparison: newRatioComparison,
+      categories: newRatioCategories
+    };
+    setDraftConfig(prev => ({
+      ...prev,
+      mode: 'manual',
+      customRatios: [...(prev.customRatios || []), newItem]
+    }));
+    setNewRatioName('');
+    setNewRatioTargetPct(5);
+    setNewRatioComparison('max');
+    setNewRatioCategories([]);
+  };
+
+  const handleUpdateCustomRatio = (id: string, patch: Partial<CustomCafeRatio>) => {
+    setDraftConfig(prev => ({
+      ...prev,
+      mode: 'manual',
+      customRatios: (prev.customRatios || []).map(r => (r.id === id ? { ...r, ...patch } : r))
+    }));
+  };
+
+  const handleToggleCustomRatioCategory = (id: string, catName: string) => {
+    setDraftConfig(prev => ({
+      ...prev,
+      mode: 'manual',
+      customRatios: (prev.customRatios || []).map(r => {
+        if (r.id !== id) return r;
+        const exists = r.categories.includes(catName);
+        return {
+          ...r,
+          categories: exists ? r.categories.filter(c => c !== catName) : [...r.categories, catName]
+        };
+      })
+    }));
+  };
+
+  const handleDeleteCustomRatio = (id: string) => {
+    setDraftConfig(prev => ({
+      ...prev,
+      customRatios: (prev.customRatios || []).filter(r => r.id !== id)
+    }));
+  };
 
   // Extract all categories dynamically from active filtered transactions (with fallback to all transactions so all categories remain configurable)
   const { incomeCategories, expenseCategories } = useMemo(() => {
@@ -577,6 +636,19 @@ export default function CafeRatioSettingsModal({
             <span>📣</span>
             <span>Promosi ({groupCategoryCounts.promo.count})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('custom_ratios')}
+            className={`px-3 py-2 text-xs font-black uppercase tracking-wider border-b-2 transition flex items-center space-x-1.5 cursor-pointer ${
+              activeTab === 'custom_ratios'
+                ? 'border-teal-600 text-teal-700 bg-teal-50/60 rounded-t-lg'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Tambah Rasio ({(draftConfig.customRatios || []).length})</span>
+          </button>
         </div>
 
         {/* MODAL BODY */}
@@ -1056,6 +1128,199 @@ export default function CafeRatioSettingsModal({
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 7: CUSTOM RATIOS BUILDER & TARGET % */}
+          {activeTab === 'custom_ratios' && (
+            <div className="space-y-4">
+              <div className="bg-teal-50 border border-teal-200 rounded-xl p-3.5 text-xs text-teal-900">
+                <strong className="font-black uppercase block mb-0.5">➕ Tambah &amp; Atur Rasio Tambahan Secara Manual</strong>
+                <p className="text-[11px] text-teal-800">
+                  Buat rasio baru selain 4 rasio utama (misalnya: <strong>Rasio Promosi</strong>, <strong>Rasio Packaging</strong>, atau <strong>Rasio Pajak &amp; Admin</strong>). Target persentase (%) dapat diubah kapan saja.
+                </p>
+              </div>
+
+              {/* Form Add New Custom Ratio */}
+              <form onSubmit={handleAddCustomRatio} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  Buat Rasio Baru
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Nama Rasio</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Rasio Promosi / Packaging"
+                      value={newRatioName}
+                      onChange={e => setNewRatioName(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Target Persentase (%)</label>
+                    <input
+                      type="number"
+                      min={0.1}
+                      max={100}
+                      step={0.5}
+                      required
+                      value={newRatioTargetPct}
+                      onChange={e => setNewRatioTargetPct(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">Batas Target</label>
+                    <select
+                      value={newRatioComparison}
+                      onChange={e => setNewRatioComparison(e.target.value as 'max' | 'min')}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-teal-500"
+                    >
+                      <option value="max">Maksimal (&lt; %)</option>
+                      <option value="min">Minimal (&gt; %)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1.5">
+                    Pilih Kategori Pengeluaran yang Dihitung ke Rasio Ini ({newRatioCategories.length} dipilih):
+                  </label>
+                  <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200">
+                    {expenseCategories.map(item => {
+                      const checked = newRatioCategories.includes(item.name);
+                      return (
+                        <label
+                          key={item.name}
+                          className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition ${
+                            checked ? 'bg-teal-50 border-teal-300 text-teal-900 font-bold' : 'bg-white border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setNewRatioCategories(prev =>
+                                  prev.includes(item.name) ? prev.filter(c => c !== item.name) : [...prev, item.name]
+                                );
+                              }}
+                              className="h-3.5 w-3.5 rounded text-teal-600"
+                            />
+                            <span className="truncate">{item.name}</span>
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0 ml-1">
+                            {formatRupiah(item.totalAmount)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Tambahkan Rasio</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Existing Custom Ratios List (Editable) */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                  Daftar Rasio Tambahan Aktif ({(draftConfig.customRatios || []).length})
+                </h4>
+                {(draftConfig.customRatios || []).length === 0 ? (
+                  <div className="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs text-slate-500">
+                    Belum ada rasio tambahan. Gunakan form di atas untuk menambahkan rasio baru.
+                  </div>
+                ) : (
+                  (draftConfig.customRatios || []).map((cr) => {
+                    const sim = simulatedMetrics.customRatios.find(s => s.id === cr.id);
+                    return (
+                      <div key={cr.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                          <div className="flex flex-wrap items-center gap-2 flex-1">
+                            <input
+                              type="text"
+                              value={cr.name}
+                              onChange={e => handleUpdateCustomRatio(cr.id, { name: e.target.value })}
+                              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-black text-slate-900 focus:bg-white focus:outline-none focus:border-teal-500 min-w-[180px]"
+                            />
+                            <div className="flex items-center gap-1 bg-teal-50 border border-teal-200 rounded-lg px-2 py-0.5">
+                              <span className="text-[10px] font-bold text-teal-800">Target:</span>
+                              <select
+                                value={cr.comparison}
+                                onChange={e => handleUpdateCustomRatio(cr.id, { comparison: e.target.value as 'max' | 'min' })}
+                                className="text-[10px] font-bold text-teal-900 bg-transparent focus:outline-none"
+                              >
+                                <option value="max">&lt;</option>
+                                <option value="min">&gt;</option>
+                              </select>
+                              <input
+                                type="number"
+                                min={0.1}
+                                max={100}
+                                step={0.5}
+                                value={cr.targetPct}
+                                onChange={e => handleUpdateCustomRatio(cr.id, { targetPct: Math.max(0.1, Math.min(100, Number(e.target.value) || 1)) })}
+                                className="w-12 bg-white border border-teal-200 rounded px-1 py-0.5 text-center text-[11px] font-mono font-black text-teal-900 focus:outline-none"
+                              />
+                              <span className="text-[10px] font-bold text-teal-800">%</span>
+                            </div>
+                            {sim && (
+                              <span className="text-[11px] font-mono font-bold text-slate-600">
+                                Saat ini: <strong className="text-slate-900">{sim.ratio}%</strong> ({formatRupiah(sim.totalAmount)})
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomRatio(cr.id)}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                            title="Hapus rasio ini"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {expenseCategories.map(item => {
+                            const checked = cr.categories.includes(item.name);
+                            return (
+                              <label
+                                key={item.name}
+                                className={`flex items-center justify-between px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer ${
+                                  checked ? 'bg-teal-50/70 border-teal-300 text-teal-900 font-bold' : 'bg-slate-50/60 border-slate-200 text-slate-600'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => handleToggleCustomRatioCategory(cr.id, item.name)}
+                                    className="h-3 w-3 rounded text-teal-600"
+                                  />
+                                  <span className="truncate">{item.name}</span>
+                                </div>
+                                <span className="font-mono text-[10px] text-slate-500 shrink-0 ml-1">
+                                  {formatRupiah(item.totalAmount)}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
