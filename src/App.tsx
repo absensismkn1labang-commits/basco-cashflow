@@ -2455,6 +2455,43 @@ export default function App() {
 
             {/* Right: Quick Status, Actions & Sheet Info */}
             <div className="flex items-center space-x-2 sm:space-x-3 shrink-0">
+              {/* Simple Auto-Save Status Pill for Barista & Manager */}
+              {userRole !== "owner" && (
+                <div
+                  className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border ${
+                    !isOnline
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : isLoadingData
+                      ? "bg-sky-50 text-sky-800 border-sky-200"
+                      : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                  }`}
+                  title={
+                    !isOnline
+                      ? "Tidak ada internet. Data tersimpan di perangkat dan akan dikirim saat online."
+                      : isLoadingData
+                      ? "Sedang menyinkronkan data..."
+                      : "Data otomatis tersimpan ke cloud"
+                  }
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      !isOnline
+                        ? "bg-amber-500"
+                        : isLoadingData
+                        ? "bg-sky-500 animate-ping"
+                        : "bg-emerald-500"
+                    }`}
+                  />
+                  <span>
+                    {!isOnline
+                      ? "Offline • Tersimpan di HP"
+                      : isLoadingData
+                      ? "Menyimpan..."
+                      : "Tersimpan Otomatis"}
+                  </span>
+                </div>
+              )}
+
               {/* Connected Google Sheet pill (Desktop - Owner only) */}
               {userRole === "owner" && spreadsheetName && (
                 <div className="hidden md:flex items-center space-x-2 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-xl text-xs">

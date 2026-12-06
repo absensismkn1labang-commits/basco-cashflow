@@ -4924,133 +4924,122 @@ export default function CogsDailySalesPage({
           </div>
         </div>
 
-        {/* SUB-NAVIGATION TABS */}
-        <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap gap-1.5">
-          <button
-            onClick={() => setActiveSubTab('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'all'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <Sliders className="h-3.5 w-3.5" />
-            <span>Semua Modul</span>
-          </button>
+        {/* SUB-NAVIGATION TABS (SIMPLIFIED: CORE VS ADVANCED) */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Core Daily Operational Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => setActiveSubTab('pencatatan_harian')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                  activeSubTab === 'pencatatan_harian'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                <span>1. Pencatatan Harian</span>
+              </button>
 
-          <button
-            onClick={() => {
-              if (activeSubTab === 'all') {
-                document.getElementById('sec-pencatatan-harian')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                setActiveSubTab('pencatatan_harian');
-              }
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'pencatatan_harian'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <Calendar className="h-3.5 w-3.5" />
-            <span>1. Pencatatan Harian</span>
-          </button>
+              <button
+                onClick={() => setActiveSubTab('penjualan_menu')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                  activeSubTab === 'penjualan_menu'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>2. Katalog &amp; Penjualan Menu</span>
+              </button>
 
-          <button
-            onClick={() => {
-              if (activeSubTab === 'all') {
-                document.getElementById('sec-penjualan-menu')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                setActiveSubTab('penjualan_menu');
-              }
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'penjualan_menu'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            <span>2. Penjualan Menu</span>
-          </button>
+              <button
+                onClick={() => setActiveSubTab('penggunaan_bahan')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                  activeSubTab === 'penggunaan_bahan'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>3. Bahan Baku</span>
+                {liveInventoryAlertCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white">
+                    {liveInventoryAlertCount}
+                  </span>
+                )}
+              </button>
 
-          <button
-            onClick={() => {
-              if (activeSubTab === 'all') {
-                document.getElementById('sec-kalkulator-cogs')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                setActiveSubTab('kalkulator_cogs');
-              }
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'kalkulator_cogs'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <Calculator className="h-3.5 w-3.5" />
-            <span>3. Kalkulator COGS</span>
-          </button>
+              <button
+                onClick={() => setActiveSubTab('barang_masuk')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                  activeSubTab === 'barang_masuk'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <PackagePlus className="h-3.5 w-3.5" />
+                <span>4. Barang Masuk</span>
+                <span className={`px-1.5 py-0.5 font-bold text-[10px] rounded-full ${activeSubTab === 'barang_masuk' ? 'bg-white/20 text-white' : 'bg-white text-slate-700'}`}>{incomingBatches.length}</span>
+              </button>
+            </div>
 
-          <button
-            onClick={() => {
-              if (activeSubTab === 'all') {
-                document.getElementById('sec-penggunaan-bahan')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                setActiveSubTab('penggunaan_bahan');
-              }
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'penggunaan_bahan'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>4. Bahan Baku</span>
-            {liveInventoryAlertCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white">
-                {liveInventoryAlertCount}
+            {/* Secondary / Analysis Tools */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200/80">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">
+                Analisis:
               </span>
-            )}
-          </button>
+              <button
+                onClick={() => setActiveSubTab('kalkulator_cogs')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center space-x-1 cursor-pointer ${
+                  activeSubTab === 'kalkulator_cogs'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                }`}
+              >
+                <Calculator className="h-3 w-3" />
+                <span>Kalkulator HPP</span>
+              </button>
 
-          <button
-            onClick={() => {
-              if (activeSubTab === 'all') {
-                document.getElementById('sec-barang-masuk')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                setActiveSubTab('barang_masuk');
-              }
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'barang_masuk'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <PackagePlus className="h-3.5 w-3.5" />
-            <span>5. Barang Masuk</span>
-            <span className={`px-1.5 py-0.5 font-bold text-[10px] rounded-full ${activeSubTab === 'barang_masuk' ? 'bg-white/20 text-white' : 'bg-white text-slate-700'}`}>{incomingBatches.length}</span>
-          </button>
+              <button
+                onClick={() => setActiveSubTab('forum_ai_hpp')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center space-x-1 cursor-pointer ${
+                  activeSubTab === 'forum_ai_hpp'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                }`}
+              >
+                <Bot className="h-3 w-3" />
+                <span>Forum AI</span>
+              </button>
 
-          <button
-            onClick={() => {
-              if (activeSubTab === 'all') {
-                document.getElementById('sec-forum-ai-hpp')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                setActiveSubTab('forum_ai_hpp');
-              }
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              activeSubTab === 'forum_ai_hpp'
-                ? 'bg-amber-600 text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <Bot className="h-3.5 w-3.5" />
-            <span>6. Forum AI</span>
-          </button>
+              <button
+                onClick={() => setActiveSubTab('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center space-x-1 cursor-pointer ${
+                  activeSubTab === 'all'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                }`}
+              >
+                <Sliders className="h-3 w-3" />
+                <span>Semua</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 1-Line Contextual Step Guide */}
+          <div className="text-[11px] font-medium text-slate-600 bg-amber-50/60 border border-amber-200/60 rounded-xl px-3 py-1.5 flex items-center gap-2">
+            <span className="font-black text-amber-800 shrink-0">Panduan Singkat:</span>
+            <span>
+              {activeSubTab === 'pencatatan_harian' && 'Langkah 1: Pilih tanggal laporan → Langkah 2: Tempel teks POS / upload Excel atau isi porsi terjual → Langkah 3: Isi jatah barista jika ada.'}
+              {activeSubTab === 'penjualan_menu' && 'Lihat katalog menu, harga jual, modal bahan (HPP), dan margin laba kotor per menu.'}
+              {activeSubTab === 'penggunaan_bahan' && 'Pantau pemakaian bahan baku otomatis berdasarkan penjualan harian dan sisa stok saat ini.'}
+              {activeSubTab === 'barang_masuk' && 'Catat pembelian bahan baku baru yang masuk ke gudang/bar agar stok bertambah.'}
+              {activeSubTab === 'kalkulator_cogs' && 'Simulasikan modal bahan (COGS/HPP) dan harga jual ideal untuk menu baru atau perubahan resep.'}
+              {activeSubTab === 'forum_ai_hpp' && 'Diskusikan optimasi modal bahan (HPP) dan margin keuntungan bersama AI.'}
+              {activeSubTab === 'all' && 'Menampilkan seluruh modul sekaligus. Pilih tab spesifik di atas agar tampilan lebih ringkas.'}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -5288,6 +5277,49 @@ export default function CogsDailySalesPage({
       {/* ========================================================================= */}
       {(activeSubTab === 'all' || activeSubTab === 'pencatatan_harian') && (
         <div id="sec-pencatatan-harian" className="space-y-8 scroll-mt-6">
+          {/* CHECKLIST TUTUP SHIFT HARIAN (PANDUAN CEPAT BARISTA & MANAJER) */}
+          <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-xs font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                <CheckSquare className="h-4 w-4 text-emerald-700" />
+                <span>Checklist Tutup Shift Harian ({selectedDate})</span>
+              </h4>
+              <p className="text-[11px] text-emerald-800/80 font-medium mt-0.5">
+                Ikuti 3 langkah berikut sebelum menutup shift agar penjualan &amp; stok tercatat rapi.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              <span className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 ${
+                selectedDate ? 'bg-white text-emerald-800 border-emerald-300' : 'bg-slate-100 text-slate-500 border-slate-200'
+              }`}>
+                <span className="w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] inline-flex items-center justify-center">✓</span>
+                <span>1. Tanggal: {selectedDate}</span>
+              </span>
+              <span className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 ${
+                itemizedCalculations.totalCups > 0
+                  ? 'bg-white text-emerald-800 border-emerald-300'
+                  : 'bg-amber-50 text-amber-800 border-amber-300'
+              }`}>
+                <span className={`w-4 h-4 rounded-full text-white text-[10px] inline-flex items-center justify-center ${
+                  itemizedCalculations.totalCups > 0 ? 'bg-emerald-600' : 'bg-amber-500'
+                }`}>
+                  {itemizedCalculations.totalCups > 0 ? '✓' : '2'}
+                </span>
+                <span>
+                  2. Input Penjualan ({itemizedCalculations.totalCups > 0 ? `${itemizedCalculations.totalCups} porsi` : 'Belum diisi'})
+                </span>
+              </span>
+              <span className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 ${
+                itemizedCalculations.totalCups > 0
+                  ? 'bg-white text-emerald-800 border-emerald-300'
+                  : 'bg-white/70 text-slate-600 border-slate-200'
+              }`}>
+                <span className="w-4 h-4 rounded-full bg-slate-500 text-white text-[10px] inline-flex items-center justify-center">3</span>
+                <span>3. Cek Jatah Barista ({itemizedCalculations.totalJatah} porsi) &amp; Simpan</span>
+              </span>
+            </div>
+          </div>
+
           {/* FORM INPUT CATATAN PENJUALAN & JATAH MENU HARIAN */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
@@ -5376,11 +5408,11 @@ export default function CogsDailySalesPage({
                     <span className="font-mono font-black text-slate-900">{formatRupiah(itemizedCalculations.totalOmset)}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-amber-600 font-bold block uppercase">Total HPP Harian (Sales + Jatah):</span>
+                    <span className="text-[10px] text-amber-600 font-bold block uppercase">Total HPP / Modal Bahan:</span>
                     <span className="font-mono font-black text-amber-900">{formatRupiah(itemizedCalculations.totalHpp)}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-emerald-600 font-bold block uppercase">Margin Laba Kotor Harian:</span>
+                    <span className="text-[10px] text-emerald-600 font-bold block uppercase">Margin / Laba Kotor Harian:</span>
                     <span className="font-mono font-black text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                       {formatRupiah(itemizedCalculations.grossProfit)} ({itemizedCalculations.totalOmset > 0 ? ((itemizedCalculations.grossProfit / itemizedCalculations.totalOmset) * 100).toFixed(1) : '0.0'}%)
                     </span>

@@ -1955,9 +1955,14 @@ export default function Dashboard({
         {/* TOTAL DEBIT (PEMASUKAN) */}
         <div className="bg-emerald-50/80 p-5 rounded-2xl border border-emerald-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-emerald-800/80 uppercase tracking-widest">
-              Total Debit
-            </span>
+            <div>
+              <span className="text-[10.5px] font-bold text-emerald-800/80 uppercase tracking-widest block">
+                Total Debit
+              </span>
+              <span className="text-[10px] font-semibold text-emerald-700/80">
+                (Uang Masuk)
+              </span>
+            </div>
             <span className="text-[10px] font-semibold text-emerald-800 bg-white/80 px-2 py-0.5 rounded-full border border-emerald-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>
@@ -1973,9 +1978,14 @@ export default function Dashboard({
         {/* TOTAL KREDIT (PENGELUARAN) */}
         <div className="bg-rose-50/80 p-5 rounded-2xl border border-rose-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-rose-800/80 uppercase tracking-widest">
-              Total Kredit
-            </span>
+            <div>
+              <span className="text-[10.5px] font-bold text-rose-800/80 uppercase tracking-widest block">
+                Total Kredit
+              </span>
+              <span className="text-[10px] font-semibold text-rose-700/80">
+                (Uang Keluar)
+              </span>
+            </div>
             <span className="text-[10px] font-semibold text-rose-800 bg-white/80 px-2 py-0.5 rounded-full border border-rose-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>
@@ -1991,9 +2001,14 @@ export default function Dashboard({
         {/* SALDO BERSIH */}
         <div className="bg-sky-50/80 p-5 rounded-2xl border border-sky-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-sky-900/80 uppercase tracking-widest">
-              Saldo Bersih
-            </span>
+            <div>
+              <span className="text-[10.5px] font-bold text-sky-900/80 uppercase tracking-widest block">
+                Saldo Bersih
+              </span>
+              <span className="text-[10px] font-semibold text-sky-700/80">
+                (Selisih Kas)
+              </span>
+            </div>
             <span className="text-[10px] font-semibold text-sky-800 bg-white/80 px-2 py-0.5 rounded-full border border-sky-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>

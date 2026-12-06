@@ -1789,7 +1789,86 @@ export default function CalendarNotesPage({
               Belum ada kegiatan terjadwal pada bulan {monthName} {year}.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              {/* Mobile Card View */}
+              <div className="md:hidden space-y-2.5">
+                {currentMonthActivities.map((act) => {
+                  const catStyle = CATEGORY_COLORS[act.kategori] || CATEGORY_COLORS['Lain-lain'];
+                  const prioStyle = PRIORITY_CONFIG[act.prioritas];
+                  return (
+                    <div
+                      key={act.id}
+                      onClick={() => setSelectedCalendarDate(act.tanggal)}
+                      className={`p-3 rounded-xl border transition ${catStyle.bg} ${catStyle.border} ${act.isCompleted ? 'opacity-65' : ''}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-600">
+                            {formatDateID(act.tanggal)}
+                            {act.waktuMulai ? ` • ${act.waktuMulai}${act.waktuSelesai ? ` - ${act.waktuSelesai}` : ''}` : ''}
+                          </div>
+                          <div className={`text-sm font-black text-slate-900 mt-0.5 ${act.isCompleted ? 'line-through' : ''}`}>
+                            {act.judul}
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${prioStyle.badge}`}>
+                          {prioStyle.label}
+                        </span>
+                      </div>
+
+                      {act.deskripsi && (
+                        <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">{act.deskripsi}</p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px]">
+                        <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full font-bold ${catStyle.badge}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${catStyle.dot}`} />
+                          <span>{act.kategori}</span>
+                        </span>
+                        {act.penanggungJawab && (
+                          <span className="font-semibold text-slate-700">PIC: {act.penanggungJawab}</span>
+                        )}
+                        {act.nominalEstimasi && act.nominalEstimasi > 0 ? (
+                          <span className="font-mono font-bold text-amber-900">{formatRupiah(act.nominalEstimasi)}</span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1.5 mt-2.5 pt-2 border-t border-slate-200/60" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleComplete(act.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                            act.isCompleted
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {act.isCompleted ? 'Selesai' : 'Tandai Selesai'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(act)}
+                          className="p-1.5 bg-white text-slate-600 border border-slate-200 rounded-lg cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteActivity(act.id)}
+                          className="p-1.5 bg-white text-rose-600 border border-rose-200 rounded-lg cursor-pointer"
+                          title="Hapus"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 bg-slate-50/80">
@@ -1882,6 +1961,7 @@ export default function CalendarNotesPage({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
         </div>

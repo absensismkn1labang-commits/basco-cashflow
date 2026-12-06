@@ -950,7 +950,79 @@ export default function ShoppingReportPage({
             <p className="text-xs text-slate-400 mt-0.5">Coba ubah kata kunci pencarian atau reset filter di atas.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Mobile Card View */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredItems.map((item) => {
+                const isDone = item.status === 'sudah_dibeli';
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3.5 space-y-2 ${isDone ? 'bg-slate-50/60 opacity-70' : item.prioritas === 'urgent' ? 'bg-rose-50/30' : 'bg-white'}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isDone}
+                          onChange={() => handleToggleStatus(item.id)}
+                          className="mt-1 h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className={`font-bold text-sm ${isDone ? 'line-through text-slate-400' : 'text-slate-900'}`}>
+                            {item.namaBahan}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                            {item.tanggal || '-'} • {item.jumlah} {item.satuan}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(item)}
+                          className="p-1.5 text-slate-500 hover:text-slate-800 bg-slate-100 rounded-lg"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteItem(item.id, item.namaBahan)}
+                          className="p-1.5 text-rose-500 hover:text-rose-700 bg-rose-50 rounded-lg"
+                          title="Hapus"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-6 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.status === 'sudah_dibeli' ? (
+                          <span className="px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800">Sudah Dibeli</span>
+                        ) : item.status === 'sedang_dipesan' ? (
+                          <span className="px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800">Sedang Dipesan</span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full font-bold bg-rose-50 text-rose-700 border border-rose-200">Perlu Dibeli</span>
+                        )}
+                        {item.prioritas === 'urgent' && (
+                          <span className="px-2 py-0.5 rounded-full font-black bg-rose-100 text-rose-800">Mendesak</span>
+                        )}
+                      </div>
+                      {item.estimasiTotal ? (
+                        <span className="font-mono font-black text-slate-900">
+                          Rp{item.estimasiTotal.toLocaleString('id-ID')}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-100/70 text-slate-600 font-black uppercase tracking-wider text-[10px] border-b border-slate-200/60">
                 <tr>
@@ -1162,6 +1234,7 @@ export default function ShoppingReportPage({
               </tbody>
             </table>
           </div>
+          </>
         )}
 
       </div>
