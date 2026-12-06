@@ -52,7 +52,7 @@ export default function CafeRatioSettingsModal({
     return JSON.parse(JSON.stringify(config || DEFAULT_CAFE_RATIO_CONFIG));
   });
 
-  const [activeTab, setActiveTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'all_table' | 'sales' | 'cogs' | 'wages' | 'operasional' | 'promo' | 'custom_ratios' | `custom:${string}`>(initialTab);
   const [searchFilter, setSearchFilter] = useState('');
   const [customCatInput, setCustomCatInput] = useState('');
   const [saveSuccessNotice, setSaveSuccessNotice] = useState(false);
@@ -553,6 +553,39 @@ export default function CafeRatioSettingsModal({
                   <span>%</span>
                 </div>
               </div>
+
+              {/* Custom Ratios Simulation Cards */}
+              {(draftConfig.customRatios || []).map((cr) => {
+                const sim = simulatedMetrics.customRatios.find(s => s.id === cr.id);
+                const simRatio = sim?.ratio ?? 0;
+                const simAmount = sim?.totalAmount ?? 0;
+                return (
+                  <div key={cr.id} className="bg-teal-50/70 rounded-lg p-2 border border-teal-200/80 flex flex-col justify-between">
+                    <div>
+                      <div className="flex justify-between items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-teal-900">
+                        <span className="truncate">{cr.name}</span>
+                        <span className="font-black text-teal-700 shrink-0">{simRatio}%</span>
+                      </div>
+                      <span className="text-xs font-black text-teal-950 font-mono block truncate">
+                        {formatRupiah(simAmount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-center gap-1 mt-1 text-[9px] text-teal-800 font-bold">
+                      <span>Target {cr.comparison === 'min' ? '>' : '<'}</span>
+                      <input
+                        type="number"
+                        min={0.1}
+                        max={100}
+                        step={0.5}
+                        value={cr.targetPct}
+                        onChange={e => handleUpdateCustomRatio(cr.id, { targetPct: Math.max(0.1, Math.min(100, Number(e.target.value) || 1)) })}
+                        className="w-11 px-1 py-0.5 text-center bg-white border border-teal-300 rounded font-mono font-black text-teal-950 text-[10px]"
+                      />
+                      <span>%</span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -582,7 +615,7 @@ export default function CafeRatioSettingsModal({
             }`}
           >
             <span>🥩</span>
-            <span>HPP Bahan Baku ({groupCategoryCounts.cogs_minuman.count + groupCategoryCounts.cogs_food.count + groupCategoryCounts.cogs_snack.count + groupCategoryCounts.cogs_general.count})</span>
+            <span>{draftConfig.labelCogs || 'HPP Bahan Baku'} ({groupCategoryCounts.cogs_minuman.count + groupCategoryCounts.cogs_food.count + groupCategoryCounts.cogs_snack.count + groupCategoryCounts.cogs_general.count})</span>
           </button>
 
           <button
@@ -595,7 +628,7 @@ export default function CafeRatioSettingsModal({
             }`}
           >
             <span>👥</span>
-            <span>Gaji & Staff ({groupCategoryCounts.wages.count})</span>
+            <span>{draftConfig.labelWages || 'Gaji & Staff'} ({groupCategoryCounts.wages.count})</span>
           </button>
 
           <button
@@ -608,7 +641,7 @@ export default function CafeRatioSettingsModal({
             }`}
           >
             <span>🏢</span>
-            <span>Operasional & Sewa ({groupCategoryCounts.operasional.count})</span>
+            <span>{draftConfig.labelOperasional || 'Operasional & Sewa'} ({groupCategoryCounts.operasional.count})</span>
           </button>
 
           <button
@@ -636,6 +669,22 @@ export default function CafeRatioSettingsModal({
             <span>📣</span>
             <span>Promosi ({groupCategoryCounts.promo.count})</span>
           </button>
+
+          {(draftConfig.customRatios || []).map((cr) => (
+            <button
+              key={cr.id}
+              type="button"
+              onClick={() => setActiveTab(`custom:${cr.id}`)}
+              className={`px-3 py-2 text-xs font-black uppercase tracking-wider border-b-2 transition flex items-center space-x-1.5 cursor-pointer ${
+                activeTab === `custom:${cr.id}`
+                  ? 'border-teal-600 text-teal-800 bg-teal-50/70 rounded-t-lg'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <span>✨</span>
+              <span>{cr.name} ({(cr.categories || []).length})</span>
+            </button>
+          ))}
 
           <button
             type="button"
@@ -1495,6 +1544,62 @@ export default function CafeRatioSettingsModal({
               </div>
             </div>
           )}
+
+          {/* DYNAMIC TAB PER CUSTOM RATIO */}
+          {typeof activeTab === 'string' && activeTab.startsWith('custom:') && (() => {
+            const targetId = activeTab.slice('custom:'.length);
+            const cr = (draftConfig.customRatios || []).find(r => r.id === targetId);
+            if (!cr) return null;
+            const sim = simulatedMetrics.customRatios.find(s => s.id === cr.id);
+            return (
+              <div className="space-y-4">
+                <div className="bg-teal-50 border border-teal-200 rounded-xl p-3.5 text-xs text-teal-900 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <strong className="font-black uppercase block mb-0.5">✨ Kategori untuk {cr.name}</strong>
+                    <p className="text-[11px] text-teal-800">
+                      Centang kategori pengeluaran yang ingin dimasukkan ke rasio <strong>{cr.name}</strong> (Target {cr.comparison === 'min' ? '>' : '<'} {cr.targetPct}%).
+                    </p>
+                  </div>
+                  <div className="text-right font-mono">
+                    <span className="text-xs font-black text-teal-950 block">{sim?.ratio ?? 0}%</span>
+                    <span className="text-[11px] font-bold text-teal-800">{formatRupiah(sim?.totalAmount ?? 0)}</span>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2">
+                  {expenseCategories.map(item => {
+                    const isAssigned = (cr.categories || []).includes(item.name);
+                    return (
+                      <label
+                        key={item.name}
+                        className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition ${
+                          isAssigned
+                            ? 'bg-teal-50/70 border-teal-300'
+                            : 'bg-white border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-3">
+                          <input
+                            type="checkbox"
+                            checked={isAssigned}
+                            onChange={() => handleToggleCustomRatioCategory(cr.id, item.name)}
+                            className="h-4 w-4 rounded text-teal-600 focus:ring-teal-500"
+                          />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 block">{item.name}</span>
+                            <span className="text-[10px] text-slate-400 font-mono">{item.count} transaksi</span>
+                          </div>
+                        </div>
+                        <span className="font-mono font-bold text-xs text-slate-800">
+                          {formatRupiah(item.totalAmount)}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
         </div>
 
