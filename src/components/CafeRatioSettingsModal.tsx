@@ -456,7 +456,7 @@ export default function CafeRatioSettingsModal({
               <div className="bg-amber-50/60 rounded-lg p-2 border border-amber-200/60 flex flex-col justify-between">
                 <div>
                   <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-amber-900">
-                    <span>HPP (COGS)</span>
+                    <span>{draftConfig.labelCogs || 'HPP (COGS)'}</span>
                     <span className="font-black text-amber-700">{simulatedMetrics.cogsRatio}%</span>
                   </div>
                   <span className="text-xs font-black text-amber-950 font-mono block truncate">
@@ -481,7 +481,7 @@ export default function CafeRatioSettingsModal({
               <div className="bg-indigo-50/60 rounded-lg p-2 border border-indigo-200/60 flex flex-col justify-between">
                 <div>
                   <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-indigo-900">
-                    <span>Gaji &amp; Staff</span>
+                    <span>{draftConfig.labelWages || 'Gaji & Staff'}</span>
                     <span className="font-black text-indigo-700">{simulatedMetrics.wagesRatio}%</span>
                   </div>
                   <span className="text-xs font-black text-indigo-950 font-mono block truncate">
@@ -506,7 +506,7 @@ export default function CafeRatioSettingsModal({
               <div className="bg-rose-50/60 rounded-lg p-2 border border-rose-200/60 flex flex-col justify-between">
                 <div>
                   <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-rose-900">
-                    <span>Operasional</span>
+                    <span>{draftConfig.labelOperasional || 'Operasional'}</span>
                     <span className="font-black text-rose-700">{simulatedMetrics.operasionalRatio}%</span>
                   </div>
                   <span className="text-xs font-black text-rose-950 font-mono block truncate">
@@ -531,7 +531,7 @@ export default function CafeRatioSettingsModal({
               <div className="bg-emerald-50/60 rounded-lg p-2 border border-emerald-200/60 col-span-2 sm:col-span-1 flex flex-col justify-between">
                 <div>
                   <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-emerald-900">
-                    <span>Nett Margin</span>
+                    <span>{draftConfig.labelNetProfit || 'Nett Margin'}</span>
                     <span className={`font-black ${simulatedMetrics.netProfitMargin >= (draftConfig.targetNetProfitPct ?? 15) ? 'text-emerald-700' : 'text-amber-700'}`}>
                       {simulatedMetrics.netProfitMargin}%
                     </span>
@@ -716,8 +716,15 @@ export default function CafeRatioSettingsModal({
                       </tr>
                     ) : (
                       filteredExpenseCategories.map(item => {
+                        const matchedCustomRatio = (draftConfig.customRatios || []).find(cr =>
+                          (cr.categories || []).includes(item.name)
+                        );
                         const currentGroup = activeMapping[item.name] || 'other';
                         const groupInfo = CAFE_RATIO_GROUP_INFO[currentGroup];
+                        const selectValue = matchedCustomRatio ? `custom:${matchedCustomRatio.id}` : currentGroup;
+                        const selectBadgeClass = matchedCustomRatio
+                          ? 'bg-teal-100 text-teal-800 border-teal-300'
+                          : groupInfo.badgeBg;
 
                         return (
                           <tr key={item.name} className="hover:bg-slate-50/80 transition">
@@ -734,17 +741,60 @@ export default function CafeRatioSettingsModal({
                             </td>
                             <td className="py-2 px-3">
                               <select
-                                value={currentGroup}
-                                onChange={e => handleSetCategoryGroup(item.name, e.target.value as CafeRatioGroup)}
-                                className={`w-full py-1.5 px-2 rounded-lg font-bold text-xs border transition cursor-pointer ${groupInfo.badgeBg}`}
+                                value={selectValue}
+                                onChange={e => {
+                                  const val = e.target.value;
+                                  if (val.startsWith('custom:')) {
+                                    const targetId = val.slice('custom:'.length);
+                                    setDraftConfig(prev => {
+                                      const nextMapping = { ...(prev.categoryMapping || {}), [item.name]: 'other' as CafeRatioGroup };
+                                      const prevExplicit = prev.explicitOtherCategories || [];
+                                      const nextExplicit = prevExplicit.includes(item.name) ? prevExplicit : [...prevExplicit, item.name];
+                                      const nextCustomRatios = (prev.customRatios || []).map(cr => {
+                                        const filteredCats = (cr.categories || []).filter(c => c !== item.name);
+                                        if (cr.id === targetId) {
+                                          return { ...cr, categories: [...filteredCats, item.name] };
+                                        }
+                                        return { ...cr, categories: filteredCats };
+                                      });
+                                      return {
+                                        ...prev,
+                                        mode: 'manual',
+                                        categoryMapping: nextMapping,
+                                        explicitOtherCategories: nextExplicit,
+                                        customRatios: nextCustomRatios
+                                      };
+                                    });
+                                  } else {
+                                    // Remove from any custom ratios first, then assign standard group
+                                    setDraftConfig(prev => ({
+                                      ...prev,
+                                      customRatios: (prev.customRatios || []).map(cr => ({
+                                        ...cr,
+                                        categories: (cr.categories || []).filter(c => c !== item.name)
+                                      }))
+                                    }));
+                                    handleSetCategoryGroup(item.name, val as CafeRatioGroup);
+                                  }
+                                }}
+                                className={`w-full py-1.5 px-2 rounded-lg font-bold text-xs border transition cursor-pointer ${selectBadgeClass}`}
                               >
                                 <option value="cogs_minuman">🥤 HPP Minuman</option>
                                 <option value="cogs_food">🍔 HPP Makanan (Food)</option>
                                 <option value="cogs_snack">🍟 HPP Cemilan (Snack)</option>
                                 <option value="cogs_general">📦 HPP Bahan Baku Umum</option>
-                                <option value="wages">👥 Gaji & Staff / Barista</option>
-                                <option value="operasional">🏢 Operasional & Sewa</option>
+                                <option value="wages">👥 {draftConfig.labelWages || 'Gaji & Staff / Barista'}</option>
+                                <option value="operasional">🏢 {draftConfig.labelOperasional || 'Operasional & Sewa'}</option>
                                 <option value="promo">📣 Promosi & Marketing</option>
+                                {(draftConfig.customRatios || []).length > 0 && (
+                                  <optgroup label="── Rasio Tambahan (Custom) ──">
+                                    {(draftConfig.customRatios || []).map(cr => (
+                                      <option key={cr.id} value={`custom:${cr.id}`}>
+                                        ✨ {cr.name} (Target {cr.comparison === 'min' ? '>' : '<'}{cr.targetPct}%)
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
                                 <option value="other">⚪ Lain-lain / Non-Rasio</option>
                               </select>
                             </td>
