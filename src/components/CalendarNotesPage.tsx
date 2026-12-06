@@ -15,6 +15,9 @@ import {
   saveCalendarNotesToSheet 
 } from '../sheetsService';
 import { loadCloudSlot } from '../utils/cloudSync';
+import { STORAGE_KEYS, DEFAULT_BARISTAS } from '../utils/baristaScheduleData';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -53,7 +56,8 @@ import {
   Smartphone,
   Monitor,
   CheckCheck,
-  Copy
+  Copy,
+  Download
 } from 'lucide-react';
 
 export const CATEGORY_COLORS: Record<ActivityCategory, { bg: string; text: string; border: string; badge: string; dot: string }> = {
@@ -65,7 +69,7 @@ export const CATEGORY_COLORS: Record<ActivityCategory, { bg: string; text: strin
   'Pembayaran & Tagihan': { bg: 'bg-rose-50', text: 'text-rose-800', border: 'border-rose-200', badge: 'bg-rose-100 text-rose-900', dot: 'bg-rose-500' },
   'Kebersihan & Sanitasi': { bg: 'bg-teal-50', text: 'text-teal-800', border: 'border-teal-200', badge: 'bg-teal-100 text-teal-900', dot: 'bg-teal-500' },
   'Rapat & Evaluasi': { bg: 'bg-indigo-50', text: 'text-indigo-800', border: 'border-indigo-200', badge: 'bg-indigo-100 text-indigo-900', dot: 'bg-indigo-500' },
-  'Lain-lain': { bg: 'bg-slate-50', text: 'text-slate-800', border: 'border-slate-200', badge: 'bg-slate-100 text-slate-900', dot: 'bg-slate-500' },
+  'Lain-lain': { bg: 'bg-orange-50', text: 'text-orange-800', border: 'border-orange-200', badge: 'bg-orange-100 text-orange-900', dot: 'bg-orange-500' },
 };
 
 export const PRIORITY_CONFIG: Record<ActivityPriority, { label: string; badge: string; border: string }> = {
@@ -284,16 +288,53 @@ export default function CalendarNotesPage({
   // Form fields
   const [formJudul, setFormJudul] = useState('');
   const [formTanggal, setFormTanggal] = useState('');
+  const [formDateMode, setFormDateMode] = useState<'single' | 'range' | 'multi'>('single');
+  const [formEndTanggal, setFormEndTanggal] = useState('');
+  const [formMultiDates, setFormMultiDates] = useState<string[]>([]);
+  const [formMultiDatePicker, setFormMultiDatePicker] = useState('');
   const [formWaktuMulai, setFormWaktuMulai] = useState('');
   const [formWaktuSelesai, setFormWaktuSelesai] = useState('');
   const [formKategori, setFormKategori] = useState<ActivityCategory>('Operasional');
   const [formPrioritas, setFormPrioritas] = useState<ActivityPriority>('sedang');
   const [formPenanggungJawab, setFormPenanggungJawab] = useState('');
+  const [picMode, setPicMode] = useState<'select' | 'manual'>('select');
   const [formLokasi, setFormLokasi] = useState('');
   const [formDeskripsi, setFormDeskripsi] = useState('');
   const [formNominalEstimasi, setFormNominalEstimasi] = useState('');
   const [formIngatkanH1, setFormIngatkanH1] = useState(true);
   const [formIngatkanHariH, setFormIngatkanHariH] = useState(true);
+
+  // Barista names for PIC dropdown
+  const [baristaNames, setBaristaNames] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.BARISTAS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed
+            .filter((b: any) => b && b.name && b.isActive !== false)
+            .map((b: any) => String(b.name).trim());
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_BARISTAS.filter(b => b.isActive !== false).map(b => b.name);
+  });
+
+  useEffect(() => {
+    let active = true;
+    loadCloudSlot('barista_schedule').then((res) => {
+      if (!active || !res?.data?.baristas || !Array.isArray(res.data.baristas)) return;
+      const names = res.data.baristas
+        .filter((b: any) => b && b.name && b.isActive !== false)
+        .map((b: any) => String(b.name).trim());
+      if (names.length > 0) {
+        setBaristaNames(names);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Notification Banner Dismissal in current session
   const [isAlertBannerOpen, setIsAlertBannerOpen] = useState(true);
@@ -474,14 +515,20 @@ export default function CalendarNotesPage({
 
   // Handlers for activity CRUD
   const handleOpenAddModal = (defaultDate?: string) => {
+    const baseDate = defaultDate || selectedCalendarDate || new Date().toISOString().split('T')[0];
     setEditingActivity(null);
     setFormJudul('');
-    setFormTanggal(defaultDate || selectedCalendarDate || new Date().toISOString().split('T')[0]);
+    setFormTanggal(baseDate);
+    setFormDateMode('single');
+    setFormEndTanggal(baseDate);
+    setFormMultiDates([baseDate]);
+    setFormMultiDatePicker(baseDate);
     setFormWaktuMulai('09:00');
     setFormWaktuSelesai('11:00');
     setFormKategori('Operasional');
     setFormPrioritas('sedang');
     setFormPenanggungJawab('');
+    setPicMode('select');
     setFormLokasi('');
     setFormDeskripsi('');
     setFormNominalEstimasi('');
@@ -491,14 +538,21 @@ export default function CalendarNotesPage({
   };
 
   const handleOpenEditModal = (act: CalendarNoteActivity) => {
+    const picVal = act.penanggungJawab || '';
+    const isManualPic = Boolean(picVal && !baristaNames.includes(picVal));
     setEditingActivity(act);
     setFormJudul(act.judul);
     setFormTanggal(act.tanggal);
+    setFormDateMode('single');
+    setFormEndTanggal(act.tanggal);
+    setFormMultiDates([act.tanggal]);
+    setFormMultiDatePicker(act.tanggal);
     setFormWaktuMulai(act.waktuMulai || '');
     setFormWaktuSelesai(act.waktuSelesai || '');
     setFormKategori(act.kategori);
     setFormPrioritas(act.prioritas);
-    setFormPenanggungJawab(act.penanggungJawab || '');
+    setFormPenanggungJawab(picVal);
+    setPicMode(isManualPic ? 'manual' : 'select');
     setFormLokasi(act.lokasi || '');
     setFormDeskripsi(act.deskripsi || '');
     setFormNominalEstimasi(act.nominalEstimasi ? String(act.nominalEstimasi) : '');
@@ -509,14 +563,18 @@ export default function CalendarNotesPage({
 
   const handleSaveActivity = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formJudul.trim() || !formTanggal) {
-      alert('Mohon lengkapi judul kegiatan dan tanggal catatan.');
+    if (!formJudul.trim()) {
+      alert('Mohon lengkapi judul kegiatan.');
       return;
     }
 
     const nominal = formNominalEstimasi ? Number(formNominalEstimasi.replace(/\D/g, '')) : 0;
 
     if (editingActivity) {
+      if (!formTanggal) {
+        alert('Mohon lengkapi tanggal pelaksanaan.');
+        return;
+      }
       // Update
       const updated = activities.map(a => {
         if (a.id === editingActivity.id) {
@@ -542,11 +600,48 @@ export default function CalendarNotesPage({
       setActivities(updated);
       triggerCloudSync(updated);
     } else {
-      // Create new
-      const newAct: CalendarNoteActivity = {
-        id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      // Resolve target dates for single, range, or multi-date mode
+      let targetDates: string[] = [];
+      if (formDateMode === 'single') {
+        if (formTanggal) targetDates = [formTanggal];
+      } else if (formDateMode === 'range') {
+        if (!formTanggal || !formEndTanggal) {
+          alert('Mohon lengkapi tanggal mulai dan tanggal selesai.');
+          return;
+        }
+        if (formEndTanggal < formTanggal) {
+          alert('Tanggal selesai harus sama dengan atau setelah tanggal mulai.');
+          return;
+        }
+        const start = new Date(`${formTanggal}T00:00:00`);
+        const end = new Date(`${formEndTanggal}T00:00:00`);
+        const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffDays > 60) {
+          alert('Rentang maksimal adalah 60 hari sekaligus.');
+          return;
+        }
+        for (let i = 0; i <= diffDays; i++) {
+          const d = new Date(start);
+          d.setDate(start.getDate() + i);
+          const yStr = d.getFullYear();
+          const mStr = String(d.getMonth() + 1).padStart(2, '0');
+          const dStr = String(d.getDate()).padStart(2, '0');
+          targetDates.push(`${yStr}-${mStr}-${dStr}`);
+        }
+      } else {
+        targetDates = Array.from(new Set<string>(formMultiDates)).sort();
+      }
+
+      if (targetDates.length === 0) {
+        alert('Mohon pilih minimal satu tanggal pelaksanaan.');
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newActs: CalendarNoteActivity[] = targetDates.map((tgl, idx) => ({
+        id: `act-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
         judul: formJudul.trim(),
-        tanggal: formTanggal,
+        tanggal: tgl,
         waktuMulai: formWaktuMulai || undefined,
         waktuSelesai: formWaktuSelesai || undefined,
         kategori: formKategori,
@@ -558,9 +653,10 @@ export default function CalendarNotesPage({
         ingatkanH1: formIngatkanH1,
         ingatkanHariH: formIngatkanHariH,
         isCompleted: false,
-        createdAt: new Date().toISOString()
-      };
-      const updated = [newAct, ...activities];
+        createdAt: nowIso
+      }));
+
+      const updated = [...newActs, ...activities];
       setActivities(updated);
       triggerCloudSync(updated);
     }
@@ -646,6 +742,105 @@ export default function CalendarNotesPage({
     triggerCloudSync(updated);
     setCurrentDate(nextDate);
     setSelectedCalendarDate(copiedNotes[0].tanggal);
+  };
+
+  // Activities for currently displayed month (sorted chronologically)
+  const currentMonthActivities = useMemo(() => {
+    const currentYm = `${year}-${String(month + 1).padStart(2, '0')}`;
+    return filteredActivities
+      .filter(a => a.tanggal && a.tanggal.startsWith(currentYm))
+      .sort((a, b) => {
+        if (a.tanggal !== b.tanggal) return a.tanggal.localeCompare(b.tanggal);
+        return (a.waktuMulai || '').localeCompare(b.waktuMulai || '');
+      });
+  }, [filteredActivities, year, month]);
+
+  // Export 1-month activities to PDF
+  const handleExportMonthlyPdf = () => {
+    if (currentMonthActivities.length === 0) {
+      alert(`Belum ada kegiatan pada bulan ${monthName} ${year} untuk diexport.`);
+      return;
+    }
+
+    const doc = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    doc.setFontSize(14);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Laporan Kegiatan & Agenda Kalender - ${monthName} ${year}`, 14, 15);
+
+    const completedCount = currentMonthActivities.filter(a => a.isCompleted).length;
+    const totalEstimasi = currentMonthActivities.reduce((sum, a) => sum + (a.nominalEstimasi || 0), 0);
+
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(80, 80, 80);
+    doc.text(
+      `Total Kegiatan: ${currentMonthActivities.length} | Selesai: ${completedCount} | Belum Selesai: ${currentMonthActivities.length - completedCount} | Total Estimasi Biaya: Rp${totalEstimasi.toLocaleString('id-ID')}`,
+      14,
+      21
+    );
+
+    const priorityLabelMap: Record<string, string> = {
+      rendah: 'Rendah',
+      sedang: 'Sedang',
+      tinggi: 'Tinggi',
+      urgent: 'Mendesak / Urgent'
+    };
+
+    const tableRows = currentMonthActivities.map((act, idx) => {
+      const waktu = act.waktuMulai
+        ? `${act.waktuMulai}${act.waktuSelesai ? ` - ${act.waktuSelesai}` : ''}`
+        : '-';
+      return [
+        String(idx + 1),
+        formatDateID(act.tanggal),
+        waktu,
+        act.judul + (act.deskripsi ? `\n${act.deskripsi}` : ''),
+        act.kategori,
+        priorityLabelMap[act.prioritas] || act.prioritas,
+        act.penanggungJawab || '-',
+        act.lokasi || '-',
+        act.nominalEstimasi && act.nominalEstimasi > 0 ? formatRupiah(act.nominalEstimasi) : '-',
+        act.isCompleted ? 'Selesai' : 'Terjadwal'
+      ];
+    });
+
+    const autoTableOptions: any = {
+      startY: 26,
+      head: [['No', 'Tanggal', 'Waktu', 'Judul & Keterangan', 'Kategori', 'Prioritas', 'PIC', 'Lokasi', 'Estimasi', 'Status']],
+      body: tableRows,
+      theme: 'grid',
+      styles: { fontSize: 8, cellPadding: 2.5, valign: 'top' },
+      headStyles: { fillColor: [217, 119, 6], textColor: [255, 255, 255], fontStyle: 'bold' },
+      columnStyles: {
+        0: { cellWidth: 10, halign: 'center' },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 22 },
+        3: { cellWidth: 55 },
+        4: { cellWidth: 32 },
+        5: { cellWidth: 22 },
+        6: { cellWidth: 25 },
+        7: { cellWidth: 25 },
+        8: { cellWidth: 24, halign: 'right' },
+        9: { cellWidth: 20, halign: 'center' }
+      },
+      margin: { left: 14, right: 14 }
+    };
+
+    if (typeof autoTable === 'function') {
+      autoTable(doc, autoTableOptions);
+    } else if ((autoTable as any)?.default) {
+      (autoTable as any).default(doc, autoTableOptions);
+    } else if (typeof (doc as any).autoTable === 'function') {
+      (doc as any).autoTable(autoTableOptions);
+    }
+
+    const ymFile = `${year}-${String(month + 1).padStart(2, '0')}`;
+    doc.save(`Agenda-Kalender-${ymFile}.pdf`);
   };
 
   // Helper format rupiah
@@ -1129,13 +1324,14 @@ export default function CalendarNotesPage({
       {/* 4. MAIN VIEW: CALENDAR VIEW OR LIST VIEW */}
       {/* ============================================================ */}
       {viewMode === 'calendar' ? (
+        <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* Left / Center: Interactive Full Month Grid */}
-          <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
+          <div className="lg:col-span-9 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-6 shadow-xs">
             
             {/* Month Header Navigation */}
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
               <div className="flex items-center space-x-2">
                 <h3 className="text-base sm:text-lg font-black text-slate-900 capitalize">
                   {monthName}
@@ -1146,6 +1342,15 @@ export default function CalendarNotesPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleExportMonthlyPdf}
+                  className="px-2.5 py-1 text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 rounded-lg hover:bg-rose-100 transition flex items-center space-x-1 cursor-pointer"
+                  title={`Export PDF seluruh kegiatan bulan ${monthName} ${year}`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export PDF</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleCopyMonthToNextMonth}
@@ -1204,20 +1409,27 @@ export default function CalendarNotesPage({
                 // Check if any activity on this date has H-1 alert triggered
                 const hasH1Alert = h1Alerts.some(a => a.activity.tanggal === cell.dateString && a.type === 'h-1');
                 const hasTodayAlert = cell.isToday && cellActivities.length > 0;
+                const primaryCatStyle = cellActivities.length > 0
+                  ? (CATEGORY_COLORS[cellActivities[0].kategori] || CATEGORY_COLORS['Lain-lain'])
+                  : null;
 
                 return (
                   <div
                     key={cell.dateString}
                     onClick={() => setSelectedCalendarDate(cell.dateString)}
                     onDoubleClick={() => handleOpenAddModal(cell.dateString)}
-                    className={`min-h-[85px] sm:min-h-[105px] p-1.5 rounded-xl border transition flex flex-col justify-between cursor-pointer group relative ${
+                    className={`min-h-[115px] sm:min-h-[140px] p-2 rounded-xl border transition flex flex-col justify-between cursor-pointer group relative ${
                       isSelected
-                        ? 'border-amber-500 ring-2 ring-amber-400/40 bg-amber-50/20'
+                        ? `border-amber-500 ring-2 ring-amber-400/40 ${primaryCatStyle ? primaryCatStyle.bg : 'bg-white'}`
                         : cell.isToday
-                        ? 'bg-amber-50/40 border-amber-300/80 shadow-2xs'
+                        ? `${primaryCatStyle ? primaryCatStyle.bg : 'bg-white'} border-amber-400 ring-1 ring-amber-300/60 shadow-2xs`
                         : cell.isCurrentMonth
-                        ? 'bg-white border-slate-200/80 hover:bg-slate-50 hover:border-slate-300'
-                        : 'bg-slate-50/60 border-slate-200 text-slate-400'
+                        ? primaryCatStyle
+                          ? `${primaryCatStyle.bg} ${primaryCatStyle.border} hover:brightness-95`
+                          : 'bg-white border-slate-200/80 hover:bg-slate-50/70 hover:border-slate-300'
+                        : primaryCatStyle
+                        ? `${primaryCatStyle.bg} ${primaryCatStyle.border} opacity-75`
+                        : 'bg-white border-slate-200/70 text-slate-400'
                     }`}
                   >
                     {/* Top Date Header in Cell */}
@@ -1245,12 +1457,12 @@ export default function CalendarNotesPage({
 
                     {/* Activities pills inside cell */}
                     <div className="space-y-1 mt-1 overflow-hidden">
-                      {cellActivities.slice(0, 2).map((act) => {
+                      {cellActivities.slice(0, 3).map((act) => {
                         const catStyle = CATEGORY_COLORS[act.kategori] || CATEGORY_COLORS['Lain-lain'];
                         return (
                           <div
                             key={act.id}
-                            className={`text-[9.5px] font-bold px-1 py-0.5 rounded truncate border ${catStyle.bg} ${catStyle.text} ${catStyle.border} ${
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate border bg-white/80 ${catStyle.text} ${catStyle.border} ${
                               act.isCompleted ? 'opacity-50 line-through' : ''
                             }`}
                             title={`${act.waktuMulai ? `${act.waktuMulai} - ` : ''}${act.judul} (${act.kategori})`}
@@ -1260,9 +1472,9 @@ export default function CalendarNotesPage({
                         );
                       })}
 
-                      {cellActivities.length > 2 && (
-                        <div className="text-[9px] font-extrabold text-slate-500 pl-1">
-                          +{cellActivities.length - 2} lainnya
+                      {cellActivities.length > 3 && (
+                        <div className="text-[9.5px] font-extrabold text-slate-600 pl-1">
+                          +{cellActivities.length - 3} lainnya
                         </div>
                       )}
                     </div>
@@ -1288,7 +1500,7 @@ export default function CalendarNotesPage({
 
             {/* Calendar Legend */}
             <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className="flex items-center space-x-1">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
                   <span>Hari Ini</span>
@@ -1297,14 +1509,12 @@ export default function CalendarNotesPage({
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
                   <span>Ada Notifikasi H-1</span>
                 </span>
-                <span className="flex items-center space-x-1">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                  <span>Operasional</span>
-                </span>
-                <span className="flex items-center space-x-1">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                  <span>Restock</span>
-                </span>
+                {CATEGORIES_LIST.map((cat) => (
+                  <span key={cat} className="flex items-center space-x-1">
+                    <span className={`w-2.5 h-2.5 rounded-full ${CATEGORY_COLORS[cat].dot}`} />
+                    <span>{cat}</span>
+                  </span>
+                ))}
               </div>
               <span className="italic text-slate-400">
                 Klik 2x tanggal untuk tambah catatan cepat
@@ -1313,7 +1523,7 @@ export default function CalendarNotesPage({
           </div>
 
           {/* Right: Selected Date Detail Panel */}
-          <div className="lg:col-span-4 space-y-4">
+          <div className="lg:col-span-3 space-y-4">
             <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs sticky top-20">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
                 <div>
@@ -1467,6 +1677,140 @@ export default function CalendarNotesPage({
             </div>
           </div>
 
+        </div>
+
+        {/* Monthly Activities List Below Calendar */}
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
+            <div className="flex items-center gap-2">
+              <ListTodo className="h-5 w-5 text-amber-600" />
+              <h3 className="text-base font-black text-slate-900 capitalize">
+                Daftar Kegiatan Bulan {monthName} {year}
+              </h3>
+              <span className="text-xs font-bold bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full">
+                {currentMonthActivities.length} Kegiatan
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportMonthlyPdf}
+                className="px-3 py-1.5 text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 rounded-xl hover:bg-rose-100 transition flex items-center space-x-1.5 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export PDF Bulan Ini</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAddModal(selectedCalendarDate)}
+                className="px-3 py-1.5 text-xs font-bold bg-amber-500 text-slate-950 rounded-xl hover:bg-amber-600 transition flex items-center space-x-1.5 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                <span>Tambah Kegiatan</span>
+              </button>
+            </div>
+          </div>
+
+          {currentMonthActivities.length === 0 ? (
+            <div className="text-center py-8 text-slate-500 text-xs">
+              Belum ada kegiatan terjadwal pada bulan {monthName} {year}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 bg-slate-50/80">
+                    <th className="py-2.5 px-3">Tanggal & Waktu</th>
+                    <th className="py-2.5 px-3">Judul Kegiatan</th>
+                    <th className="py-2.5 px-3">Kategori</th>
+                    <th className="py-2.5 px-3">PIC</th>
+                    <th className="py-2.5 px-3">Prioritas</th>
+                    <th className="py-2.5 px-3 text-right">Estimasi</th>
+                    <th className="py-2.5 px-3 text-center">Status & Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {currentMonthActivities.map((act) => {
+                    const catStyle = CATEGORY_COLORS[act.kategori] || CATEGORY_COLORS['Lain-lain'];
+                    const prioStyle = PRIORITY_CONFIG[act.prioritas];
+                    return (
+                      <tr
+                        key={act.id}
+                        onClick={() => setSelectedCalendarDate(act.tanggal)}
+                        className={`hover:bg-slate-50/80 transition cursor-pointer ${act.isCompleted ? 'opacity-65' : ''}`}
+                      >
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="font-bold text-slate-900">{formatDateID(act.tanggal)}</div>
+                          {act.waktuMulai && (
+                            <div className="text-[11px] text-slate-500">
+                              {act.waktuMulai}{act.waktuSelesai ? ` - ${act.waktuSelesai}` : ''}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 min-w-[200px]">
+                          <div className={`font-bold text-slate-900 ${act.isCompleted ? 'line-through' : ''}`}>
+                            {act.judul}
+                          </div>
+                          {act.deskripsi && (
+                            <div className="text-[11px] text-slate-500 line-clamp-1">{act.deskripsi}</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className={`inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold ${catStyle.badge}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${catStyle.dot}`} />
+                            <span>{act.kategori}</span>
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap font-semibold text-slate-700">
+                          {act.penanggungJawab || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${prioStyle.badge}`}>
+                            {prioStyle.label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap text-right font-mono font-bold text-amber-900">
+                          {act.nominalEstimasi && act.nominalEstimasi > 0 ? formatRupiah(act.nominalEstimasi) : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap text-center" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleComplete(act.id)}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                act.isCompleted
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                              }`}
+                            >
+                              {act.isCompleted ? 'Selesai' : 'Tandai Selesai'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(act)}
+                              className="p-1 text-slate-500 hover:text-amber-600 rounded transition cursor-pointer"
+                              title="Edit"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteActivity(act.id)}
+                              className="p-1 text-slate-500 hover:text-rose-600 rounded transition cursor-pointer"
+                              title="Hapus"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
         </div>
       ) : (
         /* ============================================================ */
@@ -1672,40 +2016,147 @@ export default function CalendarNotesPage({
               </div>
 
               {/* Tanggal & Waktu */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Tanggal Pelaksanaan <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formTanggal}
-                    onChange={(e) => setFormTanggal(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
-                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Tanggal Pelaksanaan <span className="text-rose-500">*</span>
+                    </label>
+                    {!editingActivity && (
+                      <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setFormDateMode('single')}
+                          className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                            formDateMode === 'single' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          1 Hari
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormDateMode('range')}
+                          className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                            formDateMode === 'range' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Rentang Hari
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormDateMode('multi')}
+                          className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                            formDateMode === 'multi' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Pilih Beberapa Hari
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {editingActivity || formDateMode === 'single' ? (
+                    <input
+                      type="date"
+                      required
+                      value={formTanggal}
+                      onChange={(e) => setFormTanggal(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
+                    />
+                  ) : formDateMode === 'range' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="block text-[10px] font-semibold text-slate-500 mb-0.5">Dari Tanggal</span>
+                        <input
+                          type="date"
+                          required
+                          value={formTanggal}
+                          onChange={(e) => setFormTanggal(e.target.value)}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-semibold text-slate-500 mb-0.5">Sampai Tanggal</span>
+                        <input
+                          type="date"
+                          required
+                          min={formTanggal}
+                          value={formEndTanggal}
+                          onChange={(e) => setFormEndTanggal(e.target.value)}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                      <div className="flex gap-2">
+                        <input
+                          type="date"
+                          value={formMultiDatePicker}
+                          onChange={(e) => setFormMultiDatePicker(e.target.value)}
+                          className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (formMultiDatePicker && !formMultiDates.includes(formMultiDatePicker)) {
+                              setFormMultiDates([...formMultiDates, formMultiDatePicker].sort());
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold hover:bg-amber-600 transition cursor-pointer"
+                        >
+                          + Tambah Tanggal
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {formMultiDates.length === 0 ? (
+                          <span className="text-[11px] text-rose-500 font-semibold">Belum ada tanggal dipilih.</span>
+                        ) : (
+                          formMultiDates.map((tgl) => (
+                            <span
+                              key={tgl}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-900 rounded-md text-[11px] font-bold"
+                            >
+                              <span>{formatDateID(tgl)}</span>
+                              <button
+                                type="button"
+                                onClick={() => setFormMultiDates(formMultiDates.filter(d => d !== tgl))}
+                                className="text-amber-800 hover:text-rose-600 cursor-pointer"
+                                title="Hapus tanggal"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Jam Mulai
-                  </label>
-                  <input
-                    type="time"
-                    value={formWaktuMulai}
-                    onChange={(e) => setFormWaktuMulai(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Jam Selesai
-                  </label>
-                  <input
-                    type="time"
-                    value={formWaktuSelesai}
-                    onChange={(e) => setFormWaktuSelesai(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
-                  />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Jam Mulai
+                    </label>
+                    <input
+                      type="time"
+                      value={formWaktuMulai}
+                      onChange={(e) => setFormWaktuMulai(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Jam Selesai
+                    </label>
+                    <input
+                      type="time"
+                      value={formWaktuSelesai}
+                      onChange={(e) => setFormWaktuSelesai(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1748,13 +2199,37 @@ export default function CalendarNotesPage({
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Penanggung Jawab (PIC)
                   </label>
-                  <input
-                    type="text"
-                    value={formPenanggungJawab}
-                    onChange={(e) => setFormPenanggungJawab(e.target.value)}
-                    placeholder="Nama Barista / Manager"
+                  <select
+                    value={picMode === 'manual' ? '__MANUAL__' : formPenanggungJawab}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__MANUAL__') {
+                        setPicMode('manual');
+                        if (baristaNames.includes(formPenanggungJawab)) {
+                          setFormPenanggungJawab('');
+                        }
+                      } else {
+                        setPicMode('select');
+                        setFormPenanggungJawab(val);
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500"
-                  />
+                  >
+                    <option value="">-- Pilih Barista / PIC --</option>
+                    {baristaNames.map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                    <option value="__MANUAL__">+ Input Nama Manual...</option>
+                  </select>
+                  {picMode === 'manual' && (
+                    <input
+                      type="text"
+                      value={formPenanggungJawab}
+                      onChange={(e) => setFormPenanggungJawab(e.target.value)}
+                      placeholder="Ketik nama PIC manual..."
+                      className="mt-2 w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
