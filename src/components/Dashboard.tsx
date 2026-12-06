@@ -864,6 +864,28 @@ export default function Dashboard({
   // Statistics calculated on all transactions for global reference
   const globalStats = useMemo(() => getFinancialSummary(transactions), [transactions]);
 
+  // Total Kas Besar / Saldo Keseluruhan (filterable by year or all years)
+  const [kasBesarYear, setKasBesarYear] = useState<string>('all');
+  const availableKasBesarYears = useMemo(() => {
+    const yearsSet = new Set<number>();
+    transactions.forEach(t => {
+      const d = parseDateString(t.tanggal);
+      const y = d.getFullYear();
+      if (!isNaN(y) && y > 2000) yearsSet.add(y);
+    });
+    return Array.from(yearsSet).sort((a, b) => b - a);
+  }, [transactions]);
+
+  const kasBesarStats = useMemo(() => {
+    const targetTx = kasBesarYear === 'all'
+      ? transactions
+      : transactions.filter(t => String(parseDateString(t.tanggal).getFullYear()) === kasBesarYear);
+    return {
+      ...getFinancialSummary(targetTx),
+      count: targetTx.length
+    };
+  }, [transactions, kasBesarYear]);
+
   // Current Month / Active Filter Actual Omset & Target Achievement Metrics
   const monthlyOmsetMetrics = useMemo(() => {
     const now = new Date();
@@ -1727,24 +1749,26 @@ export default function Dashboard({
             </span>
           </div>
         </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
-          <button
-            onClick={onManageCategories}
-            className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2 cursor-pointer w-full sm:w-auto"
-            id="manage-categories-btn"
-            title="Kelola kategori transaksi"
-          >
-            <Tag className="h-3.5 w-3.5 text-slate-500" />
-            <span>Kelola Kategori</span>
-          </button>
-          <button
-            onClick={onAddTransaction}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center space-x-2 transition cursor-pointer w-full sm:w-auto"
-            id="add-transaction-btn"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>+ Transaksi Baru</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-teal-50/90 border border-teal-200/90 shadow-2xs">
+            <div className="flex flex-col">
+              <div className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
+                <span className="text-[10px] font-extrabold text-teal-800 uppercase tracking-widest">
+                  Status Sinkronisasi
+                </span>
+              </div>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className="text-xs font-bold text-emerald-700">
+                  Synced with Spreadsheet
+                </span>
+                <span className="text-teal-300">•</span>
+                <span className="text-[11px] font-semibold text-teal-700">
+                  {filteredTransactions.length} Transaksi tercatat
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1925,91 +1949,91 @@ export default function Dashboard({
         </div>
       )}
 
-      {/* CORE FINANCIALS GRID (CLEAN MINIMAL CARDS) */}
+      {/* CORE FINANCIALS GRID (COLORED CARDS) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-5">
         
         {/* TOTAL DEBIT (PEMASUKAN) */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
+        <div className="bg-emerald-50/80 p-5 rounded-2xl border border-emerald-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-widest">
+            <span className="text-[10.5px] font-bold text-emerald-800/80 uppercase tracking-widest">
               Total Debit
             </span>
-            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/70 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
+            <span className="text-[10px] font-semibold text-emerald-800 bg-white/80 px-2 py-0.5 rounded-full border border-emerald-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>
           </div>
-          <h3 className="text-2xl font-black text-slate-900 truncate mt-2">
+          <h3 className="text-2xl font-black text-emerald-950 truncate mt-2">
             {formatRupiah(filteredStats.totalDebit)}
           </h3>
-          <div className="w-full h-1.5 rounded-full bg-emerald-100/80 mt-3 overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-emerald-200/70 mt-3 overflow-hidden">
             <div className="w-3/4 h-full rounded-full bg-emerald-500"></div>
           </div>
         </div>
 
         {/* TOTAL KREDIT (PENGELUARAN) */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
+        <div className="bg-rose-50/80 p-5 rounded-2xl border border-rose-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-widest">
+            <span className="text-[10.5px] font-bold text-rose-800/80 uppercase tracking-widest">
               Total Kredit
             </span>
-            <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200/70 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
+            <span className="text-[10px] font-semibold text-rose-800 bg-white/80 px-2 py-0.5 rounded-full border border-rose-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>
           </div>
-          <h3 className="text-2xl font-black text-rose-600 truncate mt-2">
+          <h3 className="text-2xl font-black text-rose-700 truncate mt-2">
             {formatRupiah(filteredStats.totalKredit)}
           </h3>
-          <div className="w-full h-1.5 rounded-full bg-rose-100/80 mt-3 overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-rose-200/70 mt-3 overflow-hidden">
             <div className="w-1/2 h-full rounded-full bg-rose-500"></div>
           </div>
         </div>
 
         {/* SALDO BERSIH */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
+        <div className="bg-sky-50/80 p-5 rounded-2xl border border-sky-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-widest">
+            <span className="text-[10.5px] font-bold text-sky-900/80 uppercase tracking-widest">
               Saldo Bersih
             </span>
-            <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200/70 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
+            <span className="text-[10px] font-semibold text-sky-800 bg-white/80 px-2 py-0.5 rounded-full border border-sky-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>
           </div>
-          <h3 className="text-2xl font-black text-slate-900 truncate mt-2">
+          <h3 className={`text-2xl font-black truncate mt-2 ${filteredStats.saldo < 0 ? 'text-rose-700' : 'text-sky-950'}`}>
             {formatRupiah(filteredStats.saldo)}
           </h3>
-          <div className="w-full h-1.5 rounded-full bg-slate-100 mt-3 overflow-hidden">
-            <div className="w-1/4 h-full rounded-full bg-amber-500"></div>
+          <div className="w-full h-1.5 rounded-full bg-sky-200/70 mt-3 overflow-hidden">
+            <div className="w-1/2 h-full rounded-full bg-sky-500"></div>
           </div>
         </div>
 
         {/* TOTAL MENU TERJUAL & MARGIN */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
+        <div className="bg-amber-50/80 p-5 rounded-2xl border border-amber-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-widest">
+            <span className="text-[10.5px] font-bold text-amber-900/80 uppercase tracking-widest">
               Menu Terjual
             </span>
-            <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200/70 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
+            <span className="text-[10px] font-semibold text-amber-900 bg-white/80 px-2 py-0.5 rounded-full border border-amber-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
               {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
             </span>
           </div>
           <div className="mt-2">
-            <h3 className="text-2xl font-black text-slate-900 truncate">
-              {monthlyMenuSalesStats.totalCups.toLocaleString('id-ID')} <span className="text-sm font-bold text-slate-500">Porsi</span>
+            <h3 className="text-2xl font-black text-amber-950 truncate">
+              {monthlyMenuSalesStats.totalCups.toLocaleString('id-ID')} <span className="text-sm font-bold text-amber-800/80">Porsi</span>
             </h3>
             <div className="mt-1 flex items-center justify-between gap-1.5 text-[11px]">
-              <span className="text-slate-500 font-medium truncate">
+              <span className="text-amber-900/80 font-medium truncate">
                 Margin: <strong className="text-emerald-700">{formatRupiah(monthlyMenuSalesStats.grossMarginRp)}</strong>
               </span>
               <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                 monthlyMenuSalesStats.grossMarginPct >= 50
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                  : 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                  ? 'bg-white/90 text-emerald-700 border border-emerald-200/80'
+                  : 'bg-white/90 text-amber-800 border border-amber-200/80'
               }`}>
                 {monthlyMenuSalesStats.grossMarginPct.toFixed(1)}%
               </span>
             </div>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-amber-100/80 mt-3 overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-amber-200/70 mt-3 overflow-hidden">
             <div
               className="h-full rounded-full bg-amber-500 transition-all duration-300"
               style={{ width: `${Math.min(100, Math.max(0, monthlyMenuSalesStats.grossMarginPct))}%` }}
@@ -2017,23 +2041,41 @@ export default function Dashboard({
           </div>
         </div>
 
-        {/* STATUS REAL-TIME (CLEAN LIGHT CARD) */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between min-h-[124px]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-widest">
-              Status Sinkronisasi
+        {/* TOTAL KAS BESAR / SALDO KESELURUHAN */}
+        <div className="bg-indigo-50/85 p-5 rounded-2xl border border-indigo-200/90 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10.5px] font-bold text-indigo-900/85 uppercase tracking-widest truncate">
+              Total Kas Besar
             </span>
-            <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" />
+            <select
+              value={kasBesarYear}
+              onChange={(e) => setKasBesarYear(e.target.value)}
+              aria-label="Pilih Tahun Total Kas Besar"
+              className="text-[10px] font-bold text-indigo-900 bg-white/90 px-2 py-0.5 rounded-full border border-indigo-200 focus:outline-none focus:border-indigo-400 cursor-pointer shrink-0"
+            >
+              <option value="all">Semua Tahun</option>
+              {availableKasBesarYears.map((yr) => (
+                <option key={yr} value={String(yr)}>Tahun {yr}</option>
+              ))}
+            </select>
           </div>
           <div className="mt-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-xs font-semibold">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block" />
-              <span>Synced with Spreadsheet</span>
-            </span>
+            <h3 className={`text-2xl font-black truncate ${kasBesarStats.saldo < 0 ? 'text-rose-700' : 'text-indigo-950'}`}>
+              {formatRupiah(kasBesarStats.saldo)}
+            </h3>
+            <div className="mt-1 flex items-center justify-between gap-1 text-[10px] font-semibold text-indigo-900/80">
+              <span className="truncate" title={`Total Debit: ${formatRupiah(kasBesarStats.totalDebit)}`}>
+                D: <strong className="text-emerald-700">{formatRupiah(kasBesarStats.totalDebit)}</strong>
+              </span>
+              <span className="truncate" title={`Total Kredit: ${formatRupiah(kasBesarStats.totalKredit)}`}>
+                K: <strong className="text-rose-700">{formatRupiah(kasBesarStats.totalKredit)}</strong>
+              </span>
+            </div>
           </div>
-          <span className="text-slate-500 text-xs font-medium mt-2">
-            {filteredTransactions.length} Transaksi tercatat
-          </span>
+          <div className="mt-2 flex items-center justify-between text-[10px] text-indigo-700/90 font-semibold">
+            <span>{kasBesarYear === 'all' ? 'Gabungan seluruh bulan' : `Gabungan bulan ${kasBesarYear}`}</span>
+            <span>{kasBesarStats.count} trx</span>
+          </div>
         </div>
 
       </div>
