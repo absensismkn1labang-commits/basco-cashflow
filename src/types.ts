@@ -75,6 +75,11 @@ export interface CafeRatioCategoryConfig {
   targetWagesPct?: number;
   targetOperasionalPct?: number;
   targetNetProfitPct?: number;
+  labelCogs?: string;
+  labelWages?: string;
+  labelOperasional?: string;
+  labelNetProfit?: string;
+  hiddenDefaultRatios?: ('cogs' | 'wages' | 'operasional' | 'net_profit')[];
   customRatios?: CustomCafeRatio[];
 }
 

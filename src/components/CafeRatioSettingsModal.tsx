@@ -647,7 +647,7 @@ export default function CafeRatioSettingsModal({
             }`}
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Tambah Rasio ({(draftConfig.customRatios || []).length})</span>
+            <span>Edit &amp; Tambah Rasio ({4 + (draftConfig.customRatios || []).length})</span>
           </button>
         </div>
 
@@ -1132,14 +1132,135 @@ export default function CafeRatioSettingsModal({
             </div>
           )}
 
-          {/* TAB 7: CUSTOM RATIOS BUILDER & TARGET % */}
+          {/* TAB 7: CUSTOM RATIOS BUILDER & EDIT ALL RATIOS */}
           {activeTab === 'custom_ratios' && (
             <div className="space-y-4">
               <div className="bg-teal-50 border border-teal-200 rounded-xl p-3.5 text-xs text-teal-900">
-                <strong className="font-black uppercase block mb-0.5">➕ Tambah &amp; Atur Rasio Tambahan Secara Manual</strong>
+                <strong className="font-black uppercase block mb-0.5">✏️ Edit 4 Rasio Utama &amp; Tambah Rasio Baru (%)</strong>
                 <p className="text-[11px] text-teal-800">
-                  Buat rasio baru selain 4 rasio utama (misalnya: <strong>Rasio Promosi</strong>, <strong>Rasio Packaging</strong>, atau <strong>Rasio Pajak &amp; Admin</strong>). Target persentase (%) dapat diubah kapan saja.
+                  Anda dapat mengubah <strong>nama</strong>, <strong>target persentase (%)</strong>, atau menyembunyikan ke-4 rasio lama, serta menambahkan rasio baru sesuai kebutuhan.
                 </p>
+              </div>
+
+              {/* Section: Edit 4 Default Ratios */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  4 Rasio Utama (Dapat Diedit)
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    {
+                      key: 'cogs' as const,
+                      defaultLabel: 'Rasio HPP (COGS)',
+                      labelField: 'labelCogs' as const,
+                      targetField: 'targetCogsPct' as const,
+                      defaultTarget: 35,
+                      prefix: '<',
+                      tab: 'cogs' as const
+                    },
+                    {
+                      key: 'wages' as const,
+                      defaultLabel: 'Rasio Gaji & Staff',
+                      labelField: 'labelWages' as const,
+                      targetField: 'targetWagesPct' as const,
+                      defaultTarget: 25,
+                      prefix: '≤',
+                      tab: 'wages' as const
+                    },
+                    {
+                      key: 'operasional' as const,
+                      defaultLabel: 'Operasional & Sewa',
+                      labelField: 'labelOperasional' as const,
+                      targetField: 'targetOperasionalPct' as const,
+                      defaultTarget: 20,
+                      prefix: '<',
+                      tab: 'operasional' as const
+                    },
+                    {
+                      key: 'net_profit' as const,
+                      defaultLabel: 'Nett Profit Margin',
+                      labelField: 'labelNetProfit' as const,
+                      targetField: 'targetNetProfitPct' as const,
+                      defaultTarget: 15,
+                      prefix: '>',
+                      tab: 'sales' as const
+                    }
+                  ].map((item) => {
+                    const isHidden = (draftConfig.hiddenDefaultRatios || []).includes(item.key);
+                    const currentLabel = (draftConfig[item.labelField] as string | undefined) ?? item.defaultLabel;
+                    const currentTarget = (draftConfig[item.targetField] as number | undefined) ?? item.defaultTarget;
+                    return (
+                      <div
+                        key={item.key}
+                        className={`p-3 rounded-xl border space-y-2 transition ${
+                          isHidden ? 'bg-slate-50 border-slate-200 opacity-65' : 'bg-amber-50/40 border-amber-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <input
+                            type="text"
+                            value={currentLabel}
+                            onChange={(e) =>
+                              setDraftConfig(prev => ({
+                                ...prev,
+                                mode: 'manual',
+                                [item.labelField]: e.target.value
+                              }))
+                            }
+                            className="flex-1 px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-black text-slate-900 focus:outline-none focus:border-amber-500"
+                            placeholder={item.defaultLabel}
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftConfig(prev => {
+                                const prevHidden = prev.hiddenDefaultRatios || [];
+                                const nextHidden = prevHidden.includes(item.key)
+                                  ? prevHidden.filter(k => k !== item.key)
+                                  : [...prevHidden, item.key];
+                                return { ...prev, hiddenDefaultRatios: nextHidden };
+                              })
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer shrink-0 ${
+                              isHidden
+                                ? 'bg-white text-slate-600 border-slate-300'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            }`}
+                          >
+                            {isHidden ? 'Disembunyikan' : 'Aktif'}
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-slate-600">Target ({item.prefix}):</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              step={0.5}
+                              value={currentTarget}
+                              onChange={(e) =>
+                                setDraftConfig(prev => ({
+                                  ...prev,
+                                  [item.targetField]: Math.max(1, Math.min(100, Number(e.target.value) || item.defaultTarget))
+                                }))
+                              }
+                              className="w-16 px-2 py-0.5 bg-white border border-amber-300 rounded text-center font-mono font-black text-slate-900 focus:outline-none"
+                            />
+                            <span className="font-bold text-slate-600">%</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab(item.tab)}
+                            className="text-amber-700 hover:text-amber-900 font-bold hover:underline cursor-pointer"
+                          >
+                            Atur Kategori →
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Form Add New Custom Ratio */}

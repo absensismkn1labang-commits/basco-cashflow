@@ -2470,7 +2470,7 @@ export default function Dashboard({
               title="Tambah rasio baru dan atur target persentasenya secara manual"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Tambah Rasio (%)</span>
+              <span>Edit &amp; Tambah Rasio (%)</span>
             </button>
             <button
               type="button"
@@ -2489,11 +2489,12 @@ export default function Dashboard({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {/* COGS CARD */}
+          {!(ratioConfig.hiddenDefaultRatios || []).includes('cogs') && (
           <div className="bg-white p-4 rounded border border-amber-200 flex flex-col justify-between h-fit lg:col-span-1 md:col-span-2">
             <div>
               <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
                 <div className="flex items-center gap-1.5">
-                  <span>Rasio HPP (COGS)</span>
+                  <span>{ratioConfig.labelCogs || 'Rasio HPP (COGS)'}</span>
                   <button
                     type="button"
                     onClick={() => openRatioModalWithTab('cogs')}
@@ -2644,13 +2645,15 @@ export default function Dashboard({
               </div>
             )}
           </div>
+          )}
 
           {/* STAFF CARD */}
+          {!(ratioConfig.hiddenDefaultRatios || []).includes('wages') && (
           <div className="bg-white p-4 rounded border border-amber-200 flex flex-col justify-between h-fit">
             <div>
               <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
                 <div className="flex items-center gap-1.5">
-                  <span>Rasio Gaji & Staff</span>
+                  <span>{ratioConfig.labelWages || 'Rasio Gaji & Staff'}</span>
                   <button
                     type="button"
                     onClick={() => openRatioModalWithTab('wages')}
@@ -2754,13 +2757,15 @@ export default function Dashboard({
               </div>
             )}
           </div>
+          )}
 
           {/* OPERATIONAL CARD */}
+          {!(ratioConfig.hiddenDefaultRatios || []).includes('operasional') && (
           <div className="bg-white p-4 rounded border border-amber-200 flex flex-col justify-between h-fit">
             <div>
               <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
                 <div className="flex items-center gap-1.5">
-                  <span>Operasional & Sewa</span>
+                  <span>{ratioConfig.labelOperasional || 'Operasional & Sewa'}</span>
                   <button
                     type="button"
                     onClick={() => openRatioModalWithTab('operasional')}
@@ -2864,13 +2869,15 @@ export default function Dashboard({
               </div>
             )}
           </div>
+          )}
 
           {/* NET PROFIT CARD */}
+          {!(ratioConfig.hiddenDefaultRatios || []).includes('net_profit') && (
           <div className="bg-white p-4 rounded border border-amber-200 flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
                 <div className="flex items-center gap-1.5">
-                  <span>Nett Profit Margin</span>
+                  <span>{ratioConfig.labelNetProfit || 'Nett Profit Margin'}</span>
                   <button
                     type="button"
                     onClick={() => openRatioModalWithTab('sales')}
@@ -3017,6 +3024,7 @@ export default function Dashboard({
               </div>
             )}
           </div>
+          )}
 
           {/* CUSTOM USER-DEFINED RATIO CARDS */}
           {(cafeMetrics.customRatios || []).map((cr) => {
