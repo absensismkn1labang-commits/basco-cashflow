@@ -18,6 +18,7 @@ import { loadCloudSlot } from '../utils/cloudSync';
 import { STORAGE_KEYS, DEFAULT_BARISTAS } from '../utils/baristaScheduleData';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -843,6 +844,61 @@ export default function CalendarNotesPage({
     doc.save(`Agenda-Kalender-${ymFile}.pdf`);
   };
 
+  // Export 1-month activities to Excel (.xlsx)
+  const handleExportMonthlyExcel = () => {
+    if (currentMonthActivities.length === 0) {
+      alert(`Belum ada kegiatan pada bulan ${monthName} ${year} untuk diexport.`);
+      return;
+    }
+
+    const priorityLabelMap: Record<string, string> = {
+      rendah: 'Rendah',
+      sedang: 'Sedang',
+      tinggi: 'Tinggi',
+      urgent: 'Mendesak / Urgent'
+    };
+
+    const rows = currentMonthActivities.map((act, idx) => ({
+      'No': idx + 1,
+      'Tanggal': act.tanggal,
+      'Hari / Tanggal': formatDateID(act.tanggal),
+      'Jam Mulai': act.waktuMulai || '-',
+      'Jam Selesai': act.waktuSelesai || '-',
+      'Judul Kegiatan': act.judul,
+      'Kategori': act.kategori,
+      'Prioritas': priorityLabelMap[act.prioritas] || act.prioritas,
+      'PIC': act.penanggungJawab || '-',
+      'Lokasi': act.lokasi || '-',
+      'Estimasi Biaya (Rp)': act.nominalEstimasi || 0,
+      'Status': act.isCompleted ? 'Selesai' : 'Terjadwal',
+      'Keterangan / Deskripsi': act.deskripsi || ''
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 5 },
+      { wch: 12 },
+      { wch: 18 },
+      { wch: 11 },
+      { wch: 12 },
+      { wch: 30 },
+      { wch: 22 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 12 },
+      { wch: 35 }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const sheetTitle = `${monthName} ${year}`.slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
+
+    const ymFile = `${year}-${String(month + 1).padStart(2, '0')}`;
+    XLSX.writeFile(wb, `Agenda-Kalender-${ymFile}.xlsx`);
+  };
+
   // Helper format rupiah
   const formatRupiah = (num: number) => {
     return `Rp${num.toLocaleString('id-ID')}`;
@@ -1353,6 +1409,15 @@ export default function CalendarNotesPage({
                 </button>
                 <button
                   type="button"
+                  onClick={handleExportMonthlyExcel}
+                  className="px-2.5 py-1 text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded-lg hover:bg-teal-100 transition flex items-center space-x-1 cursor-pointer"
+                  title={`Export Excel (.xlsx) seluruh kegiatan bulan ${monthName} ${year}`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>Export Excel</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleCopyMonthToNextMonth}
                   className="px-2.5 py-1 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition flex items-center space-x-1 cursor-pointer"
                   title="Salin seluruh catatan bulan ini ke bulan depan"
@@ -1691,7 +1756,7 @@ export default function CalendarNotesPage({
                 {currentMonthActivities.length} Kegiatan
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleExportMonthlyPdf}
@@ -1699,6 +1764,14 @@ export default function CalendarNotesPage({
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Export PDF Bulan Ini</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportMonthlyExcel}
+                className="px-3 py-1.5 text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded-xl hover:bg-teal-100 transition flex items-center space-x-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>Export Excel Bulan Ini</span>
               </button>
               <button
                 type="button"
