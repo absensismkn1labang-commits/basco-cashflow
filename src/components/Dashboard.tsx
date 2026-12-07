@@ -1382,7 +1382,7 @@ export default function Dashboard({
     return computeCafeMetricsWithConfig(filteredTransactions, ratioConfig);
   }, [filteredTransactions, ratioConfig]);
 
-  // Sub-breakdown of expenses into HPP, Wages, and Operasional for PDF Report Table
+  // Sub-breakdown of expenses into HPP, Wages, Operasional, and Custom Ratios for PDF Report Table
   const pdfRatioBreakdown = useMemo(() => {
     const totalOmset = pdfPrintData.grandTotalPemasukan > 0 
       ? pdfPrintData.grandTotalPemasukan 
@@ -1390,31 +1390,43 @@ export default function Dashboard({
     const totalAllExpenses = pdfPrintData.grandTotalPengeluaran || 0;
 
     const mapping = ratioConfig?.categoryMapping || {};
-
-    const getGroup = (nama: string) => {
-      if (mapping[nama]) {
-        const m = mapping[nama];
-        if (m === 'wages') return 'wages';
-        if (m.startsWith('cogs_')) return 'hpp';
-        return 'operasional';
-      }
-      const detected = detectCategoryGroup(nama);
-      if (detected === 'wages') return 'wages';
-      if (detected.startsWith('cogs_')) return 'hpp';
-      return 'operasional';
-    };
+    const explicitOtherSet = new Set(ratioConfig?.explicitOtherCategories || []);
+    const customRatiosList = ratioConfig?.customRatios || [];
 
     const hppList: typeof pdfPrintData.pengeluaranList = [];
     const wagesList: typeof pdfPrintData.pengeluaranList = [];
     const operasionalList: typeof pdfPrintData.pengeluaranList = [];
+    const customBuckets: Record<string, typeof pdfPrintData.pengeluaranList> = {};
+    customRatiosList.forEach(cr => {
+      customBuckets[cr.id] = [];
+    });
 
     pdfPrintData.pengeluaranList.forEach(item => {
-      const grp = getGroup(item.nama);
-      if (grp === 'hpp') {
+      const matchedCustom = customRatiosList.find(cr => (cr.categories || []).includes(item.nama));
+      if (matchedCustom) {
+        customBuckets[matchedCustom.id].push(item);
+        return;
+      }
+
+      const mapped = mapping[item.nama];
+      let grp: string;
+      if (mapped) {
+        if (mapped === 'other' && explicitOtherSet.has(item.nama)) {
+          grp = 'other';
+        } else if (mapped !== 'other') {
+          grp = mapped;
+        } else {
+          grp = detectCategoryGroup(item.nama);
+        }
+      } else {
+        grp = detectCategoryGroup(item.nama);
+      }
+
+      if (grp.startsWith('cogs_')) {
         hppList.push(item);
       } else if (grp === 'wages') {
         wagesList.push(item);
-      } else {
+      } else if (grp !== 'other') {
         operasionalList.push(item);
       }
     });
@@ -1430,6 +1442,23 @@ export default function Dashboard({
     const hppRatio = totalOmset > 0 ? (totalHpp / totalOmset) * 100 : 0;
     const wagesRatio = totalOmset > 0 ? (totalWages / totalOmset) * 100 : 0;
     const operasionalRatio = totalOmset > 0 ? (totalOperasional / totalOmset) * 100 : 0;
+
+    const customSections = customRatiosList.map(cr => {
+      const list = customBuckets[cr.id] || [];
+      const total = list.reduce((s, i) => s + i.total, 0);
+      const freq = list.reduce((s, i) => s + i.frekuensi, 0);
+      const ratio = totalOmset > 0 ? (total / totalOmset) * 100 : 0;
+      return {
+        id: cr.id,
+        name: cr.name,
+        targetPct: cr.targetPct,
+        comparison: cr.comparison,
+        list,
+        total,
+        freq,
+        ratio: parseFloat(ratio.toFixed(1))
+      };
+    });
 
     const grossProfit = totalOmset - totalHpp;
     const grossProfitMargin = totalOmset > 0 ? (grossProfit / totalOmset) * 100 : 0;
@@ -1452,6 +1481,7 @@ export default function Dashboard({
       totalOperasional,
       freqOperasional,
       operasionalRatio: parseFloat(operasionalRatio.toFixed(1)),
+      customSections,
       grossProfit,
       grossProfitMargin: parseFloat(grossProfitMargin.toFixed(1)),
       netProfit,
@@ -4334,7 +4364,7 @@ export default function Dashboard({
                   Pratinjau Laporan Keuangan PDF
                 </h3>
                 <p className="text-[11px] text-slate-400 font-medium">
-                  Periode: <strong className="text-amber-400">{getFilterPeriodLabel()}</strong> • {pdfPrintData.pengeluaranList.length} Pengeluaran • Rasio HPP: <strong className="text-amber-300">{pdfRatioBreakdown.hppRatio}%</strong> • Gaji: <strong className="text-indigo-300">{pdfRatioBreakdown.wagesRatio}%</strong> • Operasional: <strong className="text-rose-300">{pdfRatioBreakdown.operasionalRatio}%</strong> • Nett Profit: <strong className={pdfRatioBreakdown.netProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{pdfRatioBreakdown.netProfitMargin}%</strong>
+                  Periode: <strong className="text-amber-400">{getFilterPeriodLabel()}</strong> • {pdfPrintData.pengeluaranList.length} Pengeluaran • {ratioConfig.labelCogs || 'Rasio HPP'}: <strong className="text-amber-300">{pdfRatioBreakdown.hppRatio}%</strong> • {ratioConfig.labelWages || 'Gaji'}: <strong className="text-indigo-300">{pdfRatioBreakdown.wagesRatio}%</strong> • {ratioConfig.labelOperasional || 'Operasional'}: <strong className="text-rose-300">{pdfRatioBreakdown.operasionalRatio}%</strong>{pdfRatioBreakdown.customSections.map(cs => ` • ${cs.name}: ${cs.ratio}%`).join('')} • {ratioConfig.labelNetProfit || 'Nett Profit'}: <strong className={pdfRatioBreakdown.netProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{pdfRatioBreakdown.netProfitMargin}%</strong>
                 </p>
               </div>
             </div>
@@ -4747,12 +4777,12 @@ export default function Dashboard({
                     <div className="flex items-center space-x-2">
                       <span className="px-1.5 py-0.5 bg-amber-600 text-white rounded text-[10px] font-black">A</span>
                       <span className="text-xs uppercase tracking-wider font-black text-amber-950">
-                        SUB HPP (HARGA POKOK PENJUALAN / BAHAN BAKU COGS)
+                        SUB {ratioConfig.labelCogs || 'HPP (HARGA POKOK PENJUALAN / BAHAN BAKU COGS)'}
                       </span>
                     </div>
                     <div className="flex items-center space-x-2 text-[10px] font-bold">
                       <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded border border-amber-300">
-                        Target Standar F&B: 30% - 35%
+                        Target: &lt;{targetCogsPct}%
                       </span>
                       <span className="font-mono text-slate-700">
                         Realisasi: <strong className="text-amber-900">{pdfRatioBreakdown.hppRatio}%</strong>
@@ -4817,12 +4847,12 @@ export default function Dashboard({
                     <div className="flex items-center space-x-2">
                       <span className="px-1.5 py-0.5 bg-indigo-600 text-white rounded text-[10px] font-black">B</span>
                       <span className="text-xs uppercase tracking-wider font-black text-indigo-950">
-                        SUB RASIO GAJI DAN STAFF (LABOR COST & BARISTA)
+                        SUB {ratioConfig.labelWages || 'RASIO GAJI DAN STAFF (LABOR COST & BARISTA)'}
                       </span>
                     </div>
                     <div className="flex items-center space-x-2 text-[10px] font-bold">
                       <span className="bg-indigo-100 text-indigo-900 px-2 py-0.5 rounded border border-indigo-300">
-                        Target Standar F&B: 15% - 25%
+                        Target: &le;{targetWagesPct}%
                       </span>
                       <span className="font-mono text-slate-700">
                         Realisasi: <strong className="text-indigo-900">{pdfRatioBreakdown.wagesRatio}%</strong>
@@ -4887,12 +4917,12 @@ export default function Dashboard({
                     <div className="flex items-center space-x-2">
                       <span className="px-1.5 py-0.5 bg-rose-600 text-white rounded text-[10px] font-black">C</span>
                       <span className="text-xs uppercase tracking-wider font-black text-rose-950">
-                        SUB BIAYA OPERASIONAL, SEWA & UTILITAS (OPEX)
+                        SUB {ratioConfig.labelOperasional || 'BIAYA OPERASIONAL, SEWA & UTILITAS (OPEX)'}
                       </span>
                     </div>
                     <div className="flex items-center space-x-2 text-[10px] font-bold">
                       <span className="bg-rose-100 text-rose-900 px-2 py-0.5 rounded border border-rose-300">
-                        Target Standar F&B: &lt; 20%
+                        Target: &lt;{targetOperasionalPct}%
                       </span>
                       <span className="font-mono text-slate-700">
                         Realisasi: <strong className="text-rose-900">{pdfRatioBreakdown.operasionalRatio}%</strong>
@@ -4950,19 +4980,89 @@ export default function Dashboard({
                 </td>
               </tr>
 
-              {/* SUB D: REKAPITULASI NETT PROFIT */}
+              {/* CUSTOM RATIO SECTIONS (D, E, ...) */}
+              {pdfRatioBreakdown.customSections.map((cs, csIdx) => {
+                const sectionLetter = String.fromCharCode(68 + csIdx);
+                return (
+                  <React.Fragment key={cs.id}>
+                    <tr className="bg-teal-500/15 border-y-2 border-teal-600/40 text-teal-950 font-black">
+                      <td colSpan={5} className="p-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                          <div className="flex items-center space-x-2">
+                            <span className="px-1.5 py-0.5 bg-teal-600 text-white rounded text-[10px] font-black">{sectionLetter}</span>
+                            <span className="text-xs uppercase tracking-wider font-black text-teal-950">
+                              SUB {cs.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center space-x-2 text-[10px] font-bold">
+                            <span className="bg-teal-100 text-teal-900 px-2 py-0.5 rounded border border-teal-300">
+                              Target: {cs.comparison === 'min' ? '>' : '<'}{cs.targetPct}%
+                            </span>
+                            <span className="font-mono text-slate-700">
+                              Realisasi: <strong className="text-teal-900">{cs.ratio}%</strong>
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                    {cs.list.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-3 text-center text-slate-400 italic">
+                          Tidak ada transaksi kategori {cs.name} pada periode ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      cs.list.map((item, idx) => {
+                        const itemRatio = pdfRatioBreakdown.totalOmset > 0
+                          ? ((item.total / pdfRatioBreakdown.totalOmset) * 100).toFixed(1)
+                          : '0.0';
+                        return (
+                          <tr key={`custom-${cs.id}-${idx}`} className="bg-white hover:bg-teal-50/20">
+                            <td className="p-2 border border-slate-300 text-center text-slate-500 font-medium">{idx + 1}</td>
+                            <td className="p-2 border border-slate-300">
+                              <div className="font-bold text-slate-900">{item.nama}</div>
+                              {item.keterangan && item.keterangan !== '-' && (
+                                <div className="text-[9.5px] text-slate-500 mt-0.5">{item.keterangan}</div>
+                              )}
+                            </td>
+                            <td className="p-2 border border-slate-300 text-center font-mono text-slate-600">{item.frekuensi}</td>
+                            <td className="p-2 border border-slate-300 text-right font-mono font-bold text-teal-900">
+                              {formatRupiah(item.total)}
+                            </td>
+                            <td className="p-2 border border-slate-300 text-right font-mono font-bold text-teal-800">
+                              {itemRatio}%
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                    <tr className="bg-teal-50 font-black text-teal-950 border-t border-teal-300">
+                      <td colSpan={2} className="p-2 border border-slate-300 text-right uppercase text-[10px] tracking-wider">
+                        SUBTOTAL {cs.name}:
+                      </td>
+                      <td className="p-2 border border-slate-300 text-center font-mono text-xs">{cs.freq}</td>
+                      <td className="p-2 border border-slate-300 text-right font-mono text-xs">{formatRupiah(cs.total)}</td>
+                      <td className="p-2 border border-slate-300 text-right font-mono text-xs">{cs.ratio}%</td>
+                    </tr>
+                  </React.Fragment>
+                );
+              })}
+
+              {/* SUB REKAPITULASI NETT PROFIT */}
               <tr className="bg-emerald-500/20 border-y-2 border-emerald-600/50 text-emerald-950 font-black">
                 <td colSpan={5} className="p-2.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                     <div className="flex items-center space-x-2">
-                      <span className="px-1.5 py-0.5 bg-emerald-700 text-white rounded text-[10px] font-black">D</span>
+                      <span className="px-1.5 py-0.5 bg-emerald-700 text-white rounded text-[10px] font-black">
+                        {String.fromCharCode(68 + pdfRatioBreakdown.customSections.length)}
+                      </span>
                       <span className="text-xs uppercase tracking-wider font-black text-emerald-950">
-                        SUB REKAPITULASI NETT PROFIT (LABA BERSIH & MARGIN AKHIR)
+                        SUB REKAPITULASI {ratioConfig.labelNetProfit || 'NETT PROFIT (LABA BERSIH & MARGIN AKHIR)'}
                       </span>
                     </div>
                     <div className="flex items-center space-x-2 text-[10px] font-bold">
                       <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded border border-emerald-300">
-                        Target Standar F&B: 15% - 25%
+                        Target: &gt;{targetNetProfitPct}%
                       </span>
                       <span className="font-mono text-slate-700">
                         Realisasi: <strong className="text-emerald-900">{pdfRatioBreakdown.netProfitMargin}%</strong>
@@ -5021,7 +5121,7 @@ export default function Dashboard({
               <tr className="bg-white font-medium text-slate-700">
                 <td className="p-2 border border-slate-300 text-center text-slate-400">3</td>
                 <td className="p-2 border border-slate-300 text-indigo-900 font-semibold">
-                  (-) Beban Gaji & Staff (Labor Cost)
+                  (-) {ratioConfig.labelWages || 'Beban Gaji & Staff (Labor Cost)'}
                 </td>
                 <td className="p-2 border border-slate-300 text-center font-mono">
                   {pdfRatioBreakdown.freqWages}
@@ -5037,7 +5137,7 @@ export default function Dashboard({
               <tr className="bg-white font-medium text-slate-700">
                 <td className="p-2 border border-slate-300 text-center text-slate-400">4</td>
                 <td className="p-2 border border-slate-300 text-rose-900 font-semibold">
-                  (-) Biaya Operasional, Sewa & Utilitas (Opex)
+                  (-) {ratioConfig.labelOperasional || 'Biaya Operasional, Sewa & Utilitas (Opex)'}
                 </td>
                 <td className="p-2 border border-slate-300 text-center font-mono">
                   {pdfRatioBreakdown.freqOperasional}
@@ -5049,6 +5149,24 @@ export default function Dashboard({
                   - {pdfRatioBreakdown.operasionalRatio}%
                 </td>
               </tr>
+              {/* Custom Ratios Deductions */}
+              {pdfRatioBreakdown.customSections.map((cs, idx) => (
+                <tr key={`deduct-${cs.id}`} className="bg-white font-medium text-slate-700">
+                  <td className="p-2 border border-slate-300 text-center text-slate-400">{5 + idx}</td>
+                  <td className="p-2 border border-slate-300 text-teal-900 font-semibold">
+                    (-) {cs.name}
+                  </td>
+                  <td className="p-2 border border-slate-300 text-center font-mono">
+                    {cs.freq}
+                  </td>
+                  <td className="p-2 border border-slate-300 text-right font-mono font-bold text-teal-900">
+                    - {formatRupiah(cs.total)}
+                  </td>
+                  <td className="p-2 border border-slate-300 text-right font-mono font-bold text-teal-900">
+                    - {cs.ratio}%
+                  </td>
+                </tr>
+              ))}
               {/* 6. NETT PROFIT FINAL */}
               <tr className={`border-t-2 border-b-2 font-black ${
                 pdfRatioBreakdown.netProfit >= 0 
