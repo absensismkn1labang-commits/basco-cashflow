@@ -73,8 +73,9 @@ import {
   Tooltip as RechartsTooltip, 
   Legend 
 } from 'recharts';
-import { formatRupiah } from '../utils';
-import { IncomingIngredientBatch, AppRole } from '../types';
+import { formatRupiah, parseDateString } from '../utils';
+import { IncomingIngredientBatch, AppRole, Transaction, CafeRatioCategoryConfig } from '../types';
+import { DEFAULT_CAFE_RATIO_CONFIG, computeCafeMetricsWithConfig } from '../utils/cafeKpiUtils';
 import IncomingGoodsModule from './IncomingGoodsModule';
 import { 
   fetchMenuCatalogFromSheet, 
@@ -486,6 +487,7 @@ export interface CogsDailySalesPageProps {
   token?: string | null;
   user?: any;
   userRole?: AppRole;
+  transactions?: Transaction[];
 }
 
 export default function CogsDailySalesPage({
@@ -494,7 +496,8 @@ export default function CogsDailySalesPage({
   spreadsheetUrl,
   token,
   user,
-  userRole = 'owner'
+  userRole = 'owner',
+  transactions = []
 }: CogsDailySalesPageProps = {}) {
   // Navigation Subtab State inside App 2 (Default to 'pencatatan_harian' to avoid overwhelming vertical scroll)
   const [activeSubTab, setActiveSubTab] = useState<'pencatatan_harian' | 'penjualan_menu' | 'kalkulator_cogs' | 'penggunaan_bahan' | 'barang_masuk' | 'forum_ai_hpp' | 'all'>(
@@ -2855,6 +2858,82 @@ export default function CogsDailySalesPage({
     return totalGaji + totalSewaUtilitas;
   }, [totalGaji, totalSewaUtilitas]);
 
+  // Sync Dashboard Cafe Ratio Config for Kartu 2 (Total Biaya Operasional)
+  const [dashboardRatioConfig, setDashboardRatioConfig] = useState<CafeRatioCategoryConfig>(() => {
+    try {
+      const saved = localStorage.getItem('aruskas_cafe_kpi_ratio_config');
+      if (saved) return { ...DEFAULT_CAFE_RATIO_CONFIG, ...JSON.parse(saved) };
+    } catch {
+      // ignore
+    }
+    return DEFAULT_CAFE_RATIO_CONFIG;
+  });
+
+  useEffect(() => {
+    let active = true;
+    loadCloudSlot<CafeRatioCategoryConfig>('ratio_config').then(cloudCfg => {
+      if (!active || !cloudCfg || typeof cloudCfg !== 'object') return;
+      setDashboardRatioConfig(prev => {
+        if ((prev?.updatedAt || 0) > (cloudCfg?.updatedAt || 0)) return prev;
+        return { ...DEFAULT_CAFE_RATIO_CONFIG, ...cloudCfg };
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const dashboardFilteredTxForMonth = useMemo(() => {
+    if (!transactions || transactions.length === 0) return [];
+    if (selectedOmsetMonth === 'ALL') return transactions;
+    return transactions.filter(t => {
+      const d = parseDateString(t.tanggal);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      return ym === selectedOmsetMonth;
+    });
+  }, [transactions, selectedOmsetMonth]);
+
+  const dashboardRatioBreakdown = useMemo(() => {
+    if (!transactions || transactions.length === 0) {
+      return {
+        isSyncedFromDashboard: false,
+        total: totalBiayaBulanan,
+        items: [
+          { label: `Gaji Barista (${biayaList.filter(b => b.kategori === 'Gaji').length} orang)`, amount: totalGaji },
+          { label: 'Sewa, Utilitas & Admin', amount: totalSewaUtilitas }
+        ]
+      };
+    }
+
+    const metrics = computeCafeMetricsWithConfig(dashboardFilteredTxForMonth, dashboardRatioConfig);
+    const hiddenSet = new Set(dashboardRatioConfig.hiddenDefaultRatios || []);
+    const items: { label: string; amount: number }[] = [];
+
+    if (!hiddenSet.has('wages')) {
+      items.push({
+        label: dashboardRatioConfig.labelWages || 'Rasio Gaji & Staff',
+        amount: metrics.totalWages
+      });
+    }
+    if (!hiddenSet.has('operasional')) {
+      items.push({
+        label: dashboardRatioConfig.labelOperasional || 'Operasional & Sewa',
+        amount: metrics.totalOperasional
+      });
+    }
+    (metrics.customRatios || []).forEach(cr => {
+      items.push({
+        label: cr.name,
+        amount: cr.totalAmount
+      });
+    });
+
+    const total = items.reduce((sum, item) => sum + item.amount, 0);
+    return {
+      isSyncedFromDashboard: true,
+      total,
+      items
+    };
+  }, [transactions, dashboardFilteredTxForMonth, dashboardRatioConfig, totalBiayaBulanan, biayaList, totalGaji, totalSewaUtilitas]);
+
   // Analytical Calculation Engine for Ingredient Usage (Penjualan vs Jatah Barista)
   const ingredientUsageReport = useMemo(() => {
     // 1. Determine relevant daily records
@@ -3181,7 +3260,7 @@ export default function CogsDailySalesPage({
 
   // Laba Rugi
   const grossProfit = useMemo(() => omsetBulanan - totalEstimasiHPP, [omsetBulanan, totalEstimasiHPP]);
-  const netProfit = useMemo(() => grossProfit - totalBiayaBulanan, [grossProfit, totalBiayaBulanan]);
+  const netProfit = useMemo(() => grossProfit - dashboardRatioBreakdown.total, [grossProfit, dashboardRatioBreakdown.total]);
 
   // Explicitly recalculate & overwrite the selected date using current Catalog Menu prices & recipes
   const handleRecalculateDailyWithCatalog = async () => {
@@ -5194,7 +5273,7 @@ export default function CogsDailySalesPage({
             <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400">
               <span>1. Margin Laba Kotor (GP)</span>
               <span className="px-1.5 py-0.5 bg-indigo-500/20 text-indigo-300 rounded font-bold font-mono">
-                {(marginPersentase * 100).toFixed(1)}%
+                {((grossProfit / (omsetBulanan || 1)) * 100).toFixed(1)}%
               </span>
             </div>
             <p className="text-xl font-black text-indigo-300 font-mono tracking-tight">
@@ -5212,26 +5291,24 @@ export default function CogsDailySalesPage({
             </div>
           </div>
 
-          {/* Step 2: Total Biaya Operasional (Fixed Cost) */}
+          {/* Step 2: Total Biaya Operasional (Fixed Cost + Dashboard Ratios) */}
           <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/60 space-y-2 relative overflow-hidden">
             <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-slate-400">
               <span>2. Total Biaya Operasional</span>
               <span className="px-1.5 py-0.5 bg-amber-500/20 text-amber-300 rounded font-bold font-mono">
-                {((totalBiayaBulanan / (omsetBulanan || 1)) * 100).toFixed(1)}%
+                {((dashboardRatioBreakdown.total / (omsetBulanan || 1)) * 100).toFixed(1)}%
               </span>
             </div>
             <p className="text-xl font-black text-amber-300 font-mono tracking-tight">
-              {formatRupiah(totalBiayaBulanan)}
+              {formatRupiah(dashboardRatioBreakdown.total)}
             </p>
             <div className="text-[10px] text-slate-400 space-y-0.5 pt-1.5 border-t border-slate-700/50">
-              <div className="flex justify-between">
-                <span>Gaji Barista ({biayaList.filter(b => b.kategori === 'Gaji').length} orang):</span>
-                <span className="font-mono text-slate-200 font-bold">{formatRupiah(totalGaji)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Sewa, Utilitas & Admin:</span>
-                <span className="font-mono text-slate-200 font-bold">{formatRupiah(totalSewaUtilitas)}</span>
-              </div>
+              {dashboardRatioBreakdown.items.map((item, idx) => (
+                <div key={idx} className="flex justify-between gap-2">
+                  <span className="truncate">{item.label}:</span>
+                  <span className="font-mono text-slate-200 font-bold shrink-0">{formatRupiah(item.amount)}</span>
+                </div>
+              ))}
             </div>
           </div>
 

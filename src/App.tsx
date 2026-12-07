@@ -2758,6 +2758,7 @@ export default function App() {
                 token={token}
                 user={user}
                 userRole={userRole}
+                transactions={transactions}
               />
             )
           ) : activeTab === "barista_schedule" ? (
