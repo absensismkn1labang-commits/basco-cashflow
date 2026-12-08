@@ -117,6 +117,25 @@ export default function SnackFoodStockPage({
   const [filterOnlyAlert, setFilterOnlyAlert] = useState(false);
   const [logTypeFilter, setLogTypeFilter] = useState<string>('ALL');
 
+  // Period filter for Masuk & Terjual (Bulanan / Tahunan / Semua)
+  const [periodMode, setPeriodMode] = useState<'monthly' | 'yearly' | 'all'>('monthly');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [selectedYear, setSelectedYear] = useState<string>(() => String(new Date().getFullYear()));
+
+  // Live daily sales records (matching Peringkat Menu Paling Laku)
+  const [dailySalesRecords, setDailySalesRecords] = useState<any[]>(() => {
+    try {
+      const raw = localStorage.getItem('aruskas_cogs_page_daily_sales');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
@@ -214,13 +233,18 @@ export default function SnackFoodStockPage({
         const cloudSales = await pullDailySalesFromCloud();
         if (cloudSales?.recordsByDate) {
           const byDate = new Map<string, any>();
-          salesRecords.forEach(r => { if (r?.tanggal) byDate.set(r.tanggal, r); });
+          salesRecords.forEach(r => {
+            const d = r?.tanggal || r?.date;
+            if (d) byDate.set(d, r);
+          });
           Object.entries(cloudSales.recordsByDate).forEach(([tgl, rec]) => {
             if (rec && !byDate.has(tgl)) byDate.set(tgl, rec);
           });
           salesRecords = Array.from(byDate.values());
         }
       } catch {}
+
+      setDailySalesRecords(salesRecords);
 
       // 2. Gather incoming batches from localStorage + Cloud
       let incomingBatches: any[] = [];
@@ -294,16 +318,16 @@ export default function SnackFoodStockPage({
         incomingSyncedCount += 1;
       });
 
-      // Sync Daily Sales (Terjual + Jatah)
+      // Sync Daily Sales (Terjual + Jatah) — matching DailyMenuItemSale (nama, terjual, jatah)
       salesRecords.forEach((rec: any) => {
-        const tgl = rec?.tanggal;
+        const tgl = rec?.tanggal || rec?.date;
         if (!tgl || !Array.isArray(rec.menuSales)) return;
 
         rec.menuSales.forEach((ms: any) => {
-          const soldQty = Number(ms?.sold ?? ms?.cups ?? 0);
+          const soldQty = Number(ms?.terjual ?? ms?.sold ?? ms?.cups ?? 0);
           const jatahQty = Number(ms?.jatah ?? 0);
           const totalOut = soldQty + jatahQty;
-          const menuName = String(ms?.menuName || '').trim();
+          const menuName = String(ms?.nama || ms?.menuName || '').trim();
           if (!menuName || totalOut <= 0) return;
 
           const matchedIdx = updatedItems.findIndex(it => {
@@ -406,19 +430,85 @@ export default function SnackFoodStockPage({
     showToast(`${toAdd.length} menu Snack/Makanan dari Katalog berhasil ditambahkan.`);
   };
 
-  // Per-item Masuk & Terjual totals from logs
+  // Available Months & Years for Period Selector
+  const { availableMonths, availableYears } = useMemo(() => {
+    const monthsSet = new Set<string>();
+    const yearsSet = new Set<string>();
+    const now = new Date();
+    monthsSet.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    yearsSet.add(String(now.getFullYear()));
+
+    dailySalesRecords.forEach((rec: any) => {
+      const tgl = String(rec?.tanggal || rec?.date || '');
+      if (/^\d{4}-\d{2}/.test(tgl)) {
+        monthsSet.add(tgl.slice(0, 7));
+        yearsSet.add(tgl.slice(0, 4));
+      }
+    });
+    storeState.logs.forEach(l => {
+      const tgl = String(l.tanggalWaktu || '');
+      if (/^\d{4}-\d{2}/.test(tgl)) {
+        monthsSet.add(tgl.slice(0, 7));
+        yearsSet.add(tgl.slice(0, 4));
+      }
+    });
+
+    return {
+      availableMonths: Array.from(monthsSet).sort((a, b) => b.localeCompare(a)),
+      availableYears: Array.from(yearsSet).sort((a, b) => b.localeCompare(a))
+    };
+  }, [dailySalesRecords, storeState.logs]);
+
+  const formatMonthOpt = (ym: string) => {
+    const [y, m] = ym.split('-').map(Number);
+    if (!y || !m) return ym;
+    return new Date(y, m - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  };
+
+  // Per-item Masuk & Terjual totals for selected period (Terjual reads directly from Menu Laku / dailySalesRecords)
   const itemTotalsMap = useMemo(() => {
     const map: Record<string, { masuk: number; terjual: number; loss: number }> = {};
+    storeState.items.forEach(it => {
+      map[it.id] = { masuk: 0, terjual: 0, loss: 0 };
+    });
+
+    const matchesPeriod = (dateStr: string) => {
+      if (periodMode === 'all') return true;
+      if (periodMode === 'monthly') return dateStr.startsWith(selectedMonth);
+      return dateStr.startsWith(selectedYear);
+    };
+
+    // 1. Masuk & Loss from logs
     storeState.logs.forEach(l => {
+      if (!matchesPeriod(String(l.tanggalWaktu || ''))) return;
       if (!map[l.itemId]) map[l.itemId] = { masuk: 0, terjual: 0, loss: 0 };
       if (l.jenis === 'MASUK') map[l.itemId].masuk += Math.abs(l.qtyPorsi || 0);
-      else if (l.jenis === 'TERJUAL') map[l.itemId].terjual += Math.abs(l.qtyPorsi || 0);
       else if (l.jenis === 'RUSAK_BASI' || l.jenis === 'JATAH_STAF' || (l.jenis === 'OPNAME' && l.qtyPorsi < 0)) {
         map[l.itemId].loss += Math.abs(l.qtyPorsi || 0);
       }
     });
+
+    // 2. Terjual directly from Peringkat Menu Paling Laku / dailySalesRecords
+    dailySalesRecords.forEach((rec: any) => {
+      const tgl = String(rec?.tanggal || rec?.date || '');
+      if (!tgl || !matchesPeriod(tgl) || !Array.isArray(rec.menuSales)) return;
+      rec.menuSales.forEach((ms: any) => {
+        const qtyTerjual = Number(ms?.terjual ?? ms?.sold ?? ms?.cups ?? 0);
+        const menuName = String(ms?.nama || ms?.menuName || '').trim().toLowerCase();
+        if (!menuName || qtyTerjual <= 0) return;
+
+        const matchedItem = storeState.items.find(it => {
+          const target = (it.linkedMenuName || it.namaItem).trim().toLowerCase();
+          return target === menuName;
+        });
+        if (matchedItem) {
+          map[matchedItem.id].terjual += qtyTerjual;
+        }
+      });
+    });
+
     return map;
-  }, [storeState.logs]);
+  }, [storeState.items, storeState.logs, dailySalesRecords, periodMode, selectedMonth, selectedYear]);
 
   // Alert summary
   const alerts = useMemo(() => computeSnackFoodAlerts(storeState.items, storeState.logs), [storeState.items, storeState.logs]);
@@ -891,6 +981,59 @@ export default function SnackFoodStockPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Period Selector: Bulanan / Tahunan / Semua */}
+            <div className="flex items-center gap-1 bg-amber-50/80 border border-amber-200 rounded-xl p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setPeriodMode('monthly')}
+                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                  periodMode === 'monthly' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                Bulanan
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriodMode('yearly')}
+                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                  periodMode === 'yearly' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                Tahunan
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriodMode('all')}
+                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                  periodMode === 'all' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                Semua
+              </button>
+              {periodMode === 'monthly' && (
+                <select
+                  value={selectedMonth}
+                  onChange={e => setSelectedMonth(e.target.value)}
+                  className="ml-1 px-2 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs"
+                >
+                  {availableMonths.map(ym => (
+                    <option key={ym} value={ym}>{formatMonthOpt(ym)}</option>
+                  ))}
+                </select>
+              )}
+              {periodMode === 'yearly' && (
+                <select
+                  value={selectedYear}
+                  onChange={e => setSelectedYear(e.target.value)}
+                  className="ml-1 px-2 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs"
+                >
+                  {availableYears.map(yr => (
+                    <option key={yr} value={yr}>Tahun {yr}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+
             <div className="relative">
               <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
               <input
@@ -1052,7 +1195,12 @@ export default function SnackFoodStockPage({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/80 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th className="py-2.5 px-3">Item Snack / Food</th>
-                      <th className="py-2.5 px-3 text-center">Masuk / Terjual</th>
+                      <th className="py-2.5 px-3 text-center">
+                        Masuk / Terjual
+                        <span className="block text-[9px] font-bold text-amber-700 normal-case">
+                          {periodMode === 'monthly' ? formatMonthOpt(selectedMonth) : periodMode === 'yearly' ? `Tahun ${selectedYear}` : 'Semua Waktu'}
+                        </span>
+                      </th>
                       <th className="py-2.5 px-3">Stok Freezer (Sistem)</th>
                       <th className="py-2.5 px-3 text-center">Fisik Terakhir</th>
                       <th className="py-2.5 px-3 text-center">Selisih (Loss)</th>
