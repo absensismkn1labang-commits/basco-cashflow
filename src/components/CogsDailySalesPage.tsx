@@ -565,6 +565,7 @@ export default function CogsDailySalesPage({
   // Category Navigation Filters ('ALL' | 'Minuman' | 'Makanan' | 'Snack')
   const [cogsCategoryFilter, setCogsCategoryFilter] = useState<'ALL' | 'Minuman' | 'Makanan' | 'Snack'>('ALL');
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<'ALL' | 'Minuman' | 'Makanan' | 'Snack'>('ALL');
+  const [catalogSearchQuery, setCatalogSearchQuery] = useState<string>('');
 
   // Catalog Sorting State ('margin_pct_desc' | 'margin_pct_asc' | 'margin_desc' | 'margin_asc' | 'harga_desc' | 'harga_asc' | 'hpp_desc' | 'hpp_asc' | 'nama_asc' | 'nama_desc')
   type CatalogSortOption =
@@ -2785,9 +2786,17 @@ export default function CogsDailySalesPage({
   }, [sortedMenuItems, cogsCategoryFilter]);
 
   const catalogFilteredMenuItems = useMemo(() => {
-    const list = catalogCategoryFilter === 'ALL'
+    let list = catalogCategoryFilter === 'ALL'
       ? [...menuItems]
       : menuItems.filter(m => m.kategori === catalogCategoryFilter);
+
+    if (catalogSearchQuery.trim()) {
+      const q = catalogSearchQuery.trim().toLowerCase();
+      list = list.filter(m =>
+        m.nama.toLowerCase().includes(q) ||
+        m.kategori.toLowerCase().includes(q)
+      );
+    }
 
     return list.sort((a, b) => {
       if (catalogSortOption === 'nama_asc') {
@@ -2825,7 +2834,7 @@ export default function CogsDailySalesPage({
           return compareMenuNamesAsc(a.nama, b.nama) || a.id.localeCompare(b.id);
       }
     });
-  }, [menuItems, catalogCategoryFilter, catalogSortOption, ingredients]);
+  }, [menuItems, catalogCategoryFilter, catalogSearchQuery, catalogSortOption, ingredients]);
 
   // Overall Monthly Accumulations (filtered by selected month)
   const totalDailyCups = useMemo(() => {
@@ -7421,8 +7430,29 @@ export default function CogsDailySalesPage({
                 </button>
               </div>
 
-              {/* URUTAN PILIHAN SORTING MENU */}
+              {/* URUTAN PILIHAN SORTING MENU & SEARCH */}
               <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={catalogSearchQuery}
+                    onChange={(e) => setCatalogSearchQuery(e.target.value)}
+                    placeholder="Cari nama menu..."
+                    className="pl-8 pr-7 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-amber-500 w-44 sm:w-52 shadow-2xs"
+                  />
+                  {catalogSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setCatalogSearchQuery('')}
+                      className="absolute right-2 top-2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      title="Hapus pencarian"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
                 <div className="flex items-center space-x-2 bg-white px-3 py-1.5 rounded-xl border border-slate-300 shadow-2xs">
                   <ArrowUpDown className="h-3.5 w-3.5 text-amber-600" />
                   <span className="text-[10px] font-black uppercase text-slate-600 whitespace-nowrap">Urutkan Data:</span>
