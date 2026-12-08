@@ -33,7 +33,7 @@ import {
   computeSnackFoodAlerts
 } from '../utils/snackFoodData';
 import { fetchSnackFoodFromSheet, saveSnackFoodToSheet } from '../sheetsService';
-import { loadCloudSlot } from '../utils/cloudSync';
+import { loadCloudSlot, pullDailySalesFromCloud } from '../utils/cloudSync';
 
 interface SnackFoodStockPageProps {
   spreadsheetId?: string | null;
@@ -66,6 +66,7 @@ export default function SnackFoodStockPage({
             items: parsed.items,
             logs: Array.isArray(parsed.logs) ? parsed.logs : [],
             syncedSalesKeys: Array.isArray(parsed.syncedSalesKeys) ? parsed.syncedSalesKeys : [],
+            syncedIncomingIds: Array.isArray(parsed.syncedIncomingIds) ? parsed.syncedIncomingIds : [],
             updatedAt: parsed.updatedAt || Date.now()
           };
         }
@@ -77,9 +78,38 @@ export default function SnackFoodStockPage({
       items: DEFAULT_SNACK_FOOD_ITEMS,
       logs: [],
       syncedSalesKeys: [],
+      syncedIncomingIds: [],
       updatedAt: Date.now()
     };
   });
+
+  // Catalog menus for auto-linking & importing Snack/Food items
+  const [catalogMenus, setCatalogMenus] = useState<{ nama: string; kategori: string; hpp: number }[]>(() => {
+    try {
+      const raw = localStorage.getItem('aruskas_cogs_page_menu_catalog');
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        return parsed.map((m: any) => ({
+          nama: String(m.nama || '').trim(),
+          kategori: String(m.kategori || 'Minuman').trim(),
+          hpp: Number(m.hpp) || 0
+        })).filter(m => m.nama);
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    loadCloudSlot<{ menus?: any[] }>('menu_catalog').then(res => {
+      if (res?.menus && Array.isArray(res.menus) && res.menus.length > 0) {
+        setCatalogMenus(res.menus.map((m: any) => ({
+          nama: String(m.nama || '').trim(),
+          kategori: String(m.kategori || 'Minuman').trim(),
+          hpp: Number(m.hpp) || 0
+        })).filter(m => m.nama));
+      }
+    }).catch(() => {});
+  }, []);
 
   const [activeTab, setActiveTab] = useState<'stock' | 'logs'>('stock');
   const [searchQuery, setSearchQuery] = useState('');
@@ -169,18 +199,43 @@ export default function SnackFoodStockPage({
     handlePullFromSheet(false);
   }, [handlePullFromSheet]);
 
-  // Auto-sync daily sales from Pencatatan Harian (aruskas_cogs_page_daily_sales)
-  const handleSyncDailySales = useCallback((silent = false) => {
+  // Auto-sync daily sales (Pencatatan Harian) & Barang Masuk (incoming_batches)
+  const handleSyncSalesAndIncoming = useCallback(async (silent = false) => {
     try {
-      const rawSales = localStorage.getItem('aruskas_cogs_page_daily_sales');
-      if (!rawSales) {
-        if (!silent) showToast('Belum ada data Pencatatan Harian untuk disinkronkan.', 'error');
-        return;
-      }
-      const salesRecords = JSON.parse(rawSales);
-      if (!Array.isArray(salesRecords) || salesRecords.length === 0) {
-        if (!silent) showToast('Data Pencatatan Harian masih kosong.', 'error');
-        return;
+      // 1. Gather daily sales from localStorage + Cloud
+      let salesRecords: any[] = [];
+      try {
+        const rawSales = localStorage.getItem('aruskas_cogs_page_daily_sales');
+        const parsed = rawSales ? JSON.parse(rawSales) : [];
+        if (Array.isArray(parsed)) salesRecords = parsed;
+      } catch {}
+
+      try {
+        const cloudSales = await pullDailySalesFromCloud();
+        if (cloudSales?.recordsByDate) {
+          const byDate = new Map<string, any>();
+          salesRecords.forEach(r => { if (r?.tanggal) byDate.set(r.tanggal, r); });
+          Object.entries(cloudSales.recordsByDate).forEach(([tgl, rec]) => {
+            if (rec && !byDate.has(tgl)) byDate.set(tgl, rec);
+          });
+          salesRecords = Array.from(byDate.values());
+        }
+      } catch {}
+
+      // 2. Gather incoming batches from localStorage + Cloud
+      let incomingBatches: any[] = [];
+      try {
+        const rawInc = localStorage.getItem('aruskas_cogs_incoming_batches');
+        const parsedInc = rawInc ? JSON.parse(rawInc) : [];
+        if (Array.isArray(parsedInc)) incomingBatches = parsedInc;
+      } catch {}
+      if (incomingBatches.length === 0) {
+        try {
+          const cloudInc = await loadCloudSlot<{ batches?: any[] }>('incoming_batches');
+          if (cloudInc?.batches && Array.isArray(cloudInc.batches)) {
+            incomingBatches = cloudInc.batches;
+          }
+        } catch {}
       }
 
       const syncedMap = new Map<string, number>();
@@ -190,19 +245,66 @@ export default function SnackFoodStockPage({
           syncedMap.set(`${parts[0]}::${parts[1]}`, Number(parts[2]) || 0);
         }
       });
+      const syncedIncomingSet = new Set<string>(storeState.syncedIncomingIds || []);
 
       let updatedItems = [...storeState.items];
       const newLogs: SnackFoodLog[] = [];
-      let deductedCount = 0;
+      let salesSyncedCount = 0;
+      let incomingSyncedCount = 0;
 
+      // Sync Incoming Batches matching Snack/Food items
+      incomingBatches.forEach((batch: any) => {
+        const bId = String(batch?.id || '').trim();
+        const bName = String(batch?.namaBahan || '').trim();
+        const bQty = Number(batch?.jumlah) || 0;
+        if (!bId || !bName || bQty <= 0 || syncedIncomingSet.has(bId)) return;
+
+        const matchedIdx = updatedItems.findIndex(it => {
+          const n1 = it.namaItem.trim().toLowerCase();
+          const n2 = (it.linkedMenuName || '').trim().toLowerCase();
+          const bn = bName.toLowerCase();
+          return bn === n1 || (n2 && bn === n2) || bn.includes(n1) || n1.includes(bn);
+        });
+        if (matchedIdx === -1) return;
+
+        const item = updatedItems[matchedIdx];
+        const bUnit = String(batch?.satuan || '').trim().toLowerCase();
+        const itemUnit = item.satuanMasuk.trim().toLowerCase();
+        const addedPorsi = (bUnit === itemUnit || bUnit === 'pack' || bUnit === 'box' || bUnit === 'kg')
+          ? bQty * item.konversiPorsi
+          : bQty;
+
+        syncedIncomingSet.add(bId);
+        updatedItems[matchedIdx] = {
+          ...item,
+          stokSistemPorsi: item.stokSistemPorsi + addedPorsi,
+          updatedAt: new Date().toISOString()
+        };
+        newLogs.push({
+          id: `sf-inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          tanggalWaktu: `${batch?.tanggal || new Date().toISOString().split('T')[0]} 09:00`,
+          jenis: 'MASUK',
+          itemId: item.id,
+          namaItem: item.namaItem,
+          qtyPorsi: addedPorsi,
+          nilaiModalRp: Number(batch?.hargaBeli) || Math.round(addedPorsi * item.hppPerPorsi),
+          catatan: `Auto-masuk dari Barang Masuk (${bName}: ${bQty} ${batch?.satuan || item.satuanMasuk})`,
+          pic: 'Barang Masuk'
+        });
+        incomingSyncedCount += 1;
+      });
+
+      // Sync Daily Sales (Terjual + Jatah)
       salesRecords.forEach((rec: any) => {
         const tgl = rec?.tanggal;
         if (!tgl || !Array.isArray(rec.menuSales)) return;
 
         rec.menuSales.forEach((ms: any) => {
           const soldQty = Number(ms?.sold ?? ms?.cups ?? 0);
+          const jatahQty = Number(ms?.jatah ?? 0);
+          const totalOut = soldQty + jatahQty;
           const menuName = String(ms?.menuName || '').trim();
-          if (!menuName || soldQty <= 0) return;
+          if (!menuName || totalOut <= 0) return;
 
           const matchedIdx = updatedItems.findIndex(it => {
             const target = (it.linkedMenuName || it.namaItem).trim().toLowerCase();
@@ -213,10 +315,10 @@ export default function SnackFoodStockPage({
           const item = updatedItems[matchedIdx];
           const key = `${tgl}::${item.id}`;
           const prevSyncedQty = syncedMap.get(key) || 0;
-          const delta = soldQty - prevSyncedQty;
+          const delta = totalOut - prevSyncedQty;
           if (delta === 0) return;
 
-          syncedMap.set(key, soldQty);
+          syncedMap.set(key, totalOut);
           updatedItems[matchedIdx] = {
             ...item,
             stokSistemPorsi: Math.max(0, item.stokSistemPorsi - delta),
@@ -225,34 +327,98 @@ export default function SnackFoodStockPage({
           newLogs.push({
             id: `sf-sale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             tanggalWaktu: `${tgl} 23:59`,
-            jenis: 'TERJUAL',
+            jenis: jatahQty > 0 && soldQty === 0 ? 'JATAH_STAF' : 'TERJUAL',
             itemId: item.id,
             namaItem: item.namaItem,
             qtyPorsi: delta,
             nilaiModalRp: Math.round(delta * (item.hppPerPorsi || 0)),
-            catatan: `Auto-potong penjualan kasir (${menuName}: ${soldQty} porsi)`,
+            catatan: `Auto-potong Pencatatan Harian (${menuName}: ${soldQty} terjual${jatahQty > 0 ? `, ${jatahQty} jatah` : ''})`,
             pic: 'Kasir / Sistem'
           });
-          deductedCount += 1;
+          salesSyncedCount += 1;
         });
       });
 
-      if (deductedCount > 0) {
+      if (salesSyncedCount > 0 || incomingSyncedCount > 0) {
         const nextSyncedKeys = Array.from(syncedMap.entries()).map(([k, q]) => `${k}::${q}`);
         persistAndSync({
           ...storeState,
           items: updatedItems,
           logs: [...newLogs, ...storeState.logs],
-          syncedSalesKeys: nextSyncedKeys
+          syncedSalesKeys: nextSyncedKeys,
+          syncedIncomingIds: Array.from(syncedIncomingSet)
         });
-        if (!silent) showToast(`Sinkronisasi selesai: ${deductedCount} mutasi penjualan memotong stok freezer.`);
+        if (!silent) {
+          showToast(`Sinkron selesai: ${incomingSyncedCount} barang masuk & ${salesSyncedCount} penjualan harian diperbarui.`);
+        }
       } else if (!silent) {
-        showToast('Stok freezer sudah sinkron dengan seluruh data Pencatatan Harian.');
+        showToast('Stok freezer sudah sinkron dengan Barang Masuk & Pencatatan Harian.');
       }
     } catch {
-      if (!silent) showToast('Gagal menyinkronkan data penjualan harian.', 'error');
+      if (!silent) showToast('Gagal menyinkronkan data penjualan & barang masuk.', 'error');
     }
   }, [storeState, persistAndSync]);
+
+  // Auto-sync once on mount when opening Stok Snack & Food
+  const hasAutoSyncedRef = React.useRef(false);
+  useEffect(() => {
+    if (hasAutoSyncedRef.current) return;
+    hasAutoSyncedRef.current = true;
+    void handleSyncSalesAndIncoming(true);
+  }, [handleSyncSalesAndIncoming]);
+
+  // Import Snack & Makanan menus from Catalog Menu if missing
+  const handleImportFromCatalog = () => {
+    const snackFoodMenus = catalogMenus.filter(m =>
+      m.kategori.toLowerCase() === 'snack' || m.kategori.toLowerCase() === 'makanan'
+    );
+    if (snackFoodMenus.length === 0) {
+      showToast('Belum ada menu kategori Snack/Makanan di Katalog Menu.', 'error');
+      return;
+    }
+    const existingNames = new Set(
+      storeState.items.flatMap(it => [
+        it.namaItem.toLowerCase(),
+        (it.linkedMenuName || '').toLowerCase()
+      ]).filter(Boolean)
+    );
+    const toAdd: SnackFoodItem[] = [];
+    snackFoodMenus.forEach((m, idx) => {
+      if (existingNames.has(m.nama.toLowerCase())) return;
+      toAdd.push({
+        id: `sf-cat-${Date.now()}-${idx}`,
+        namaItem: m.nama,
+        kategori: m.kategori.toLowerCase() === 'makanan' ? 'Food' : 'Snack',
+        linkedMenuName: m.nama,
+        satuanMasuk: 'Pack',
+        konversiPorsi: 5,
+        stokSistemPorsi: 0,
+        minStokPorsi: 5,
+        hppPerPorsi: m.hpp || 0,
+        updatedAt: new Date().toISOString()
+      });
+    });
+    if (toAdd.length === 0) {
+      showToast('Semua menu Snack & Makanan dari Katalog sudah ada di daftar stok.');
+      return;
+    }
+    persistAndSync({ ...storeState, items: [...storeState.items, ...toAdd] });
+    showToast(`${toAdd.length} menu Snack/Makanan dari Katalog berhasil ditambahkan.`);
+  };
+
+  // Per-item Masuk & Terjual totals from logs
+  const itemTotalsMap = useMemo(() => {
+    const map: Record<string, { masuk: number; terjual: number; loss: number }> = {};
+    storeState.logs.forEach(l => {
+      if (!map[l.itemId]) map[l.itemId] = { masuk: 0, terjual: 0, loss: 0 };
+      if (l.jenis === 'MASUK') map[l.itemId].masuk += Math.abs(l.qtyPorsi || 0);
+      else if (l.jenis === 'TERJUAL') map[l.itemId].terjual += Math.abs(l.qtyPorsi || 0);
+      else if (l.jenis === 'RUSAK_BASI' || l.jenis === 'JATAH_STAF' || (l.jenis === 'OPNAME' && l.qtyPorsi < 0)) {
+        map[l.itemId].loss += Math.abs(l.qtyPorsi || 0);
+      }
+    });
+    return map;
+  }, [storeState.logs]);
 
   // Alert summary
   const alerts = useMemo(() => computeSnackFoodAlerts(storeState.items, storeState.logs), [storeState.items, storeState.logs]);
@@ -597,12 +763,22 @@ export default function SnackFoodStockPage({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleSyncDailySales(false)}
+              onClick={() => void handleSyncSalesAndIncoming(false)}
               className="px-3 py-1.5 text-xs font-bold bg-sky-50 text-sky-800 border border-sky-200 rounded-xl hover:bg-sky-100 transition flex items-center gap-1.5 cursor-pointer"
-              title="Potong stok freezer berdasarkan rekap Pencatatan Harian kasir"
+              title="Sinkronkan Barang Masuk dan Penjualan Harian (Kasir) ke stok freezer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Sync Penjualan Kasir</span>
+              <span>Sync Penjualan &amp; Masuk</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleImportFromCatalog}
+              className="px-3 py-1.5 text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-xl hover:bg-indigo-100 transition flex items-center gap-1.5 cursor-pointer"
+              title="Impor daftar menu Snack & Makanan dari Katalog Menu"
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span>Impor Menu Snack/Food</span>
             </button>
 
             <button
@@ -814,6 +990,12 @@ export default function SnackFoodStockPage({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                          Masuk: +{itemTotalsMap[it.id]?.masuk || 0}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 font-bold border border-sky-200">
+                          Terjual: -{itemTotalsMap[it.id]?.terjual || 0}
+                        </span>
                         {isLow && (
                           <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">
                             Stok Menipis (Min {it.minStokPorsi})
@@ -870,6 +1052,7 @@ export default function SnackFoodStockPage({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/80 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th className="py-2.5 px-3">Item Snack / Food</th>
+                      <th className="py-2.5 px-3 text-center">Masuk / Terjual</th>
                       <th className="py-2.5 px-3">Stok Freezer (Sistem)</th>
                       <th className="py-2.5 px-3 text-center">Fisik Terakhir</th>
                       <th className="py-2.5 px-3 text-center">Selisih (Loss)</th>
@@ -891,6 +1074,16 @@ export default function SnackFoodStockPage({
                               <span className="px-1.5 py-0.2 bg-slate-100 rounded font-semibold text-slate-700">{it.kategori}</span>
                               <span>1 {it.satuanMasuk} = {it.konversiPorsi} porsi</span>
                               {it.linkedMenuName && <span className="text-sky-700 font-semibold">• Kasir: {it.linkedMenuName}</span>}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200" title="Total Barang Masuk">
+                                +{itemTotalsMap[it.id]?.masuk || 0}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200" title="Total Terjual Kasir">
+                                -{itemTotalsMap[it.id]?.terjual || 0}
+                              </span>
                             </div>
                           </td>
                           <td className="py-3 px-3">
@@ -1084,6 +1277,37 @@ export default function SnackFoodStockPage({
                 <label className="block font-bold text-slate-700 mb-1">
                   Nama Menu di Kasir (untuk Auto-Potong saat Sync Penjualan Harian)
                 </label>
+                {catalogMenus.length > 0 && (
+                  <select
+                    value={catalogMenus.some(m => m.nama === formLinkedMenu) ? formLinkedMenu : '__CUSTOM__'}
+                    onChange={e => {
+                      const val = e.target.value;
+                      if (val !== '__CUSTOM__') {
+                        setFormLinkedMenu(val);
+                        const found = catalogMenus.find(m => m.nama === val);
+                        if (found && (!formHpp || formHpp === '0') && found.hpp > 0) {
+                          setFormHpp(String(Math.round(found.hpp)));
+                        }
+                      }
+                    }}
+                    className="w-full px-3 py-2 mb-1.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    <option value="__CUSTOM__">-- Pilih dari Katalog Menu atau ketik di bawah --</option>
+                    {catalogMenus
+                      .slice()
+                      .sort((a, b) => {
+                        const aIsSf = a.kategori.toLowerCase() === 'snack' || a.kategori.toLowerCase() === 'makanan' ? 0 : 1;
+                        const bIsSf = b.kategori.toLowerCase() === 'snack' || b.kategori.toLowerCase() === 'makanan' ? 0 : 1;
+                        if (aIsSf !== bIsSf) return aIsSf - bIsSf;
+                        return a.nama.localeCompare(b.nama);
+                      })
+                      .map(m => (
+                        <option key={m.nama} value={m.nama}>
+                          [{m.kategori}] {m.nama}
+                        </option>
+                      ))}
+                  </select>
+                )}
                 <input
                   type="text"
                   value={formLinkedMenu}

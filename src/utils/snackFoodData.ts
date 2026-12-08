@@ -41,6 +41,7 @@ export interface SnackFoodStoreState {
   items: SnackFoodItem[];
   logs: SnackFoodLog[];
   syncedSalesKeys?: string[];
+  syncedIncomingIds?: string[];
   updatedAt: number;
 }
 
