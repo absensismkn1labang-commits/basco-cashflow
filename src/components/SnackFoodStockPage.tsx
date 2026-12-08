@@ -1,0 +1,1367 @@
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  Package,
+  Plus,
+  AlertTriangle,
+  CheckCircle2,
+  Search,
+  RefreshCw,
+  Cloud,
+  FileSpreadsheet,
+  Trash2,
+  Edit3,
+  X,
+  ClipboardCheck,
+  TrendingDown,
+  Clock,
+  History,
+  ArrowDownToLine
+} from 'lucide-react';
+import { formatRupiah } from '../utils';
+import { AppRole } from '../types';
+import { STORAGE_KEYS, DEFAULT_BARISTAS } from '../utils/baristaScheduleData';
+import {
+  SnackFoodItem,
+  SnackFoodLog,
+  SnackFoodStoreState,
+  SnackFoodCategory,
+  SnackFoodLogType,
+  SNACK_FOOD_STORAGE_KEY,
+  DEFAULT_SNACK_FOOD_ITEMS,
+  getExpiryStatus,
+  computeSnackFoodAlerts
+} from '../utils/snackFoodData';
+import { fetchSnackFoodFromSheet, saveSnackFoodToSheet } from '../sheetsService';
+import { loadCloudSlot } from '../utils/cloudSync';
+
+interface SnackFoodStockPageProps {
+  spreadsheetId?: string | null;
+  token?: string | null;
+  userRole?: AppRole;
+  onAlertsChange?: (alertCount: number) => void;
+}
+
+const LOG_TYPE_META: Record<SnackFoodLogType, { label: string; badge: string }> = {
+  MASUK: { label: 'Barang Masuk', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  TERJUAL: { label: 'Terjual Kasir', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
+  RUSAK_BASI: { label: 'Rusak / Basi', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
+  JATAH_STAF: { label: 'Jatah Staf', badge: 'bg-purple-100 text-purple-800 border-purple-200' },
+  OPNAME: { label: 'Cek Fisik (Opname)', badge: 'bg-indigo-100 text-indigo-800 border-indigo-200' }
+};
+
+export default function SnackFoodStockPage({
+  spreadsheetId,
+  token,
+  userRole = 'owner',
+  onAlertsChange
+}: SnackFoodStockPageProps) {
+  const [storeState, setStoreState] = useState<SnackFoodStoreState>(() => {
+    try {
+      const raw = localStorage.getItem(SNACK_FOOD_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.items)) {
+          return {
+            items: parsed.items,
+            logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+            syncedSalesKeys: Array.isArray(parsed.syncedSalesKeys) ? parsed.syncedSalesKeys : [],
+            updatedAt: parsed.updatedAt || Date.now()
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      items: DEFAULT_SNACK_FOOD_ITEMS,
+      logs: [],
+      syncedSalesKeys: [],
+      updatedAt: Date.now()
+    };
+  });
+
+  const [activeTab, setActiveTab] = useState<'stock' | 'logs'>('stock');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterCategory, setFilterCategory] = useState<string>('ALL');
+  const [filterOnlyAlert, setFilterOnlyAlert] = useState(false);
+  const [logTypeFilter, setLogTypeFilter] = useState<string>('ALL');
+
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  // Barista names for PIC dropdown
+  const [baristaNames, setBaristaNames] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.BARISTAS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.filter((b: any) => b?.name && b.isActive !== false).map((b: any) => String(b.name).trim());
+        }
+      }
+    } catch {}
+    return DEFAULT_BARISTAS.filter(b => b.isActive !== false).map(b => b.name);
+  });
+
+  useEffect(() => {
+    loadCloudSlot('barista_schedule').then(res => {
+      if (res?.data?.baristas && Array.isArray(res.data.baristas)) {
+        const names = res.data.baristas
+          .filter((b: any) => b?.name && b.isActive !== false)
+          .map((b: any) => String(b.name).trim());
+        if (names.length > 0) setBaristaNames(names);
+      }
+    }).catch(() => {});
+  }, []);
+
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setSyncNotice({ msg, type });
+    setTimeout(() => setSyncNotice(null), 4000);
+  };
+
+  const persistAndSync = useCallback((nextState: SnackFoodStoreState) => {
+    const stamped = { ...nextState, updatedAt: Date.now() };
+    setStoreState(stamped);
+    try {
+      localStorage.setItem(SNACK_FOOD_STORAGE_KEY, JSON.stringify(stamped));
+    } catch {}
+    saveSnackFoodToSheet(spreadsheetId || '', stamped, token || '').catch(() => {});
+  }, [spreadsheetId, token]);
+
+  // Pull from cloud / Google Sheet on mount
+  const handlePullFromSheet = useCallback(async (manual = false) => {
+    setIsSyncing(true);
+    try {
+      const remote = await fetchSnackFoodFromSheet(spreadsheetId || '', token || '');
+      if (remote && Array.isArray(remote.items) && remote.items.length > 0) {
+        setStoreState(prev => {
+          if (!manual && (prev.updatedAt || 0) > (remote.updatedAt || 0)) {
+            return prev;
+          }
+          localStorage.setItem(SNACK_FOOD_STORAGE_KEY, JSON.stringify(remote));
+          return remote;
+        });
+        if (manual) showToast(`Berhasil menarik ${remote.items.length} item stok dari Google Sheets & Cloud.`);
+      } else if (manual) {
+        showToast('Belum ada data di Google Sheets. Data saat ini siap disimpan.', 'error');
+      }
+    } catch {
+      if (manual) showToast('Gagal menarik data dari Google Sheets.', 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [spreadsheetId, token]);
+
+  const handlePushToSheet = async () => {
+    setIsSyncing(true);
+    try {
+      await saveSnackFoodToSheet(spreadsheetId || '', storeState, token || '');
+      showToast(`${storeState.items.length} item & ${storeState.logs.length} riwayat berhasil dibackup ke Google Sheets!`);
+    } catch {
+      showToast('Gagal menyimpan ke Google Sheets. Cek koneksi internet.', 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    handlePullFromSheet(false);
+  }, [handlePullFromSheet]);
+
+  // Auto-sync daily sales from Pencatatan Harian (aruskas_cogs_page_daily_sales)
+  const handleSyncDailySales = useCallback((silent = false) => {
+    try {
+      const rawSales = localStorage.getItem('aruskas_cogs_page_daily_sales');
+      if (!rawSales) {
+        if (!silent) showToast('Belum ada data Pencatatan Harian untuk disinkronkan.', 'error');
+        return;
+      }
+      const salesRecords = JSON.parse(rawSales);
+      if (!Array.isArray(salesRecords) || salesRecords.length === 0) {
+        if (!silent) showToast('Data Pencatatan Harian masih kosong.', 'error');
+        return;
+      }
+
+      const syncedMap = new Map<string, number>();
+      (storeState.syncedSalesKeys || []).forEach(k => {
+        const parts = k.split('::');
+        if (parts.length === 3) {
+          syncedMap.set(`${parts[0]}::${parts[1]}`, Number(parts[2]) || 0);
+        }
+      });
+
+      let updatedItems = [...storeState.items];
+      const newLogs: SnackFoodLog[] = [];
+      let deductedCount = 0;
+
+      salesRecords.forEach((rec: any) => {
+        const tgl = rec?.tanggal;
+        if (!tgl || !Array.isArray(rec.menuSales)) return;
+
+        rec.menuSales.forEach((ms: any) => {
+          const soldQty = Number(ms?.sold ?? ms?.cups ?? 0);
+          const menuName = String(ms?.menuName || '').trim();
+          if (!menuName || soldQty <= 0) return;
+
+          const matchedIdx = updatedItems.findIndex(it => {
+            const target = (it.linkedMenuName || it.namaItem).trim().toLowerCase();
+            return target === menuName.toLowerCase();
+          });
+          if (matchedIdx === -1) return;
+
+          const item = updatedItems[matchedIdx];
+          const key = `${tgl}::${item.id}`;
+          const prevSyncedQty = syncedMap.get(key) || 0;
+          const delta = soldQty - prevSyncedQty;
+          if (delta === 0) return;
+
+          syncedMap.set(key, soldQty);
+          updatedItems[matchedIdx] = {
+            ...item,
+            stokSistemPorsi: Math.max(0, item.stokSistemPorsi - delta),
+            updatedAt: new Date().toISOString()
+          };
+          newLogs.push({
+            id: `sf-sale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            tanggalWaktu: `${tgl} 23:59`,
+            jenis: 'TERJUAL',
+            itemId: item.id,
+            namaItem: item.namaItem,
+            qtyPorsi: delta,
+            nilaiModalRp: Math.round(delta * (item.hppPerPorsi || 0)),
+            catatan: `Auto-potong penjualan kasir (${menuName}: ${soldQty} porsi)`,
+            pic: 'Kasir / Sistem'
+          });
+          deductedCount += 1;
+        });
+      });
+
+      if (deductedCount > 0) {
+        const nextSyncedKeys = Array.from(syncedMap.entries()).map(([k, q]) => `${k}::${q}`);
+        persistAndSync({
+          ...storeState,
+          items: updatedItems,
+          logs: [...newLogs, ...storeState.logs],
+          syncedSalesKeys: nextSyncedKeys
+        });
+        if (!silent) showToast(`Sinkronisasi selesai: ${deductedCount} mutasi penjualan memotong stok freezer.`);
+      } else if (!silent) {
+        showToast('Stok freezer sudah sinkron dengan seluruh data Pencatatan Harian.');
+      }
+    } catch {
+      if (!silent) showToast('Gagal menyinkronkan data penjualan harian.', 'error');
+    }
+  }, [storeState, persistAndSync]);
+
+  // Alert summary
+  const alerts = useMemo(() => computeSnackFoodAlerts(storeState.items, storeState.logs), [storeState.items, storeState.logs]);
+
+  useEffect(() => {
+    if (onAlertsChange) onAlertsChange(alerts.totalAlertBadge);
+  }, [alerts.totalAlertBadge, onAlertsChange]);
+
+  // Filtered items
+  const filteredItems = useMemo(() => {
+    return storeState.items.filter(it => {
+      if (filterCategory !== 'ALL' && it.kategori !== filterCategory) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        if (!it.namaItem.toLowerCase().includes(q) && !(it.linkedMenuName || '').toLowerCase().includes(q)) return false;
+      }
+      if (filterOnlyAlert) {
+        const isLow = it.stokSistemPorsi <= it.minStokPorsi;
+        const expSt = getExpiryStatus(it.expiredTerdekat);
+        const hasNegLoss = (it.selisihTerakhir ?? 0) < 0;
+        if (!isLow && expSt !== 'expired' && expSt !== 'soon' && !hasNegLoss) return false;
+      }
+      return true;
+    });
+  }, [storeState.items, filterCategory, searchQuery, filterOnlyAlert]);
+
+  const filteredLogs = useMemo(() => {
+    return storeState.logs.filter(l => {
+      if (logTypeFilter !== 'ALL' && l.jenis !== logTypeFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        if (!l.namaItem.toLowerCase().includes(q) && !(l.catatan || '').toLowerCase().includes(q) && !(l.pic || '').toLowerCase().includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [storeState.logs, logTypeFilter, searchQuery]);
+
+  // --- MODALS STATE ---
+  // 1. Add / Edit Master Item
+  const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<SnackFoodItem | null>(null);
+  const [formNama, setFormNama] = useState('');
+  const [formKategori, setFormKategori] = useState<SnackFoodCategory>('Snack');
+  const [formLinkedMenu, setFormLinkedMenu] = useState('');
+  const [formSatuanMasuk, setFormSatuanMasuk] = useState('Pack');
+  const [formKonversi, setFormKonversi] = useState('5');
+  const [formStokAwal, setFormStokAwal] = useState('0');
+  const [formMinStok, setFormMinStok] = useState('5');
+  const [formHpp, setFormHpp] = useState('0');
+  const [formExpired, setFormExpired] = useState('');
+
+  // 2. Quick Action Modal ('MASUK' | 'LOSS' | 'OPNAME')
+  const [actionModal, setActionModal] = useState<{ type: 'MASUK' | 'LOSS' | 'OPNAME'; item: SnackFoodItem } | null>(null);
+  const [actUnitMode, setActUnitMode] = useState<'satuan' | 'porsi'>('satuan');
+  const [actQty, setActQty] = useState('1');
+  const [actLossKind, setActLossKind] = useState<'RUSAK_BASI' | 'JATAH_STAF'>('RUSAK_BASI');
+  const [actExpired, setActExpired] = useState('');
+  const [actCatatan, setActCatatan] = useState('');
+  const [actPic, setActPic] = useState('');
+  const [actPicManual, setActPicManual] = useState(false);
+  const [actAdjustSystem, setActAdjustSystem] = useState(true);
+
+  const openAddItem = () => {
+    setEditingItem(null);
+    setFormNama('');
+    setFormKategori('Snack');
+    setFormLinkedMenu('');
+    setFormSatuanMasuk('Pack');
+    setFormKonversi('5');
+    setFormStokAwal('0');
+    setFormMinStok('5');
+    setFormHpp('0');
+    setFormExpired('');
+    setItemModalOpen(true);
+  };
+
+  const openEditItem = (it: SnackFoodItem) => {
+    setEditingItem(it);
+    setFormNama(it.namaItem);
+    setFormKategori(it.kategori);
+    setFormLinkedMenu(it.linkedMenuName || '');
+    setFormSatuanMasuk(it.satuanMasuk);
+    setFormKonversi(String(it.konversiPorsi));
+    setFormStokAwal(String(it.stokSistemPorsi));
+    setFormMinStok(String(it.minStokPorsi));
+    setFormHpp(String(it.hppPerPorsi));
+    setFormExpired(it.expiredTerdekat || '');
+    setItemModalOpen(true);
+  };
+
+  const handleSaveItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formNama.trim()) return;
+    const konv = Math.max(1, Number(formKonversi) || 1);
+    const minStok = Math.max(0, Number(formMinStok) || 0);
+    const hpp = Math.max(0, Number(formHpp) || 0);
+    const stok = Math.max(0, Number(formStokAwal) || 0);
+
+    if (editingItem) {
+      const updated = storeState.items.map(it =>
+        it.id === editingItem.id
+          ? {
+              ...it,
+              namaItem: formNama.trim(),
+              kategori: formKategori,
+              linkedMenuName: formLinkedMenu.trim() || undefined,
+              satuanMasuk: formSatuanMasuk.trim() || 'Pack',
+              konversiPorsi: konv,
+              stokSistemPorsi: stok,
+              minStokPorsi: minStok,
+              hppPerPorsi: hpp,
+              expiredTerdekat: formExpired || undefined,
+              updatedAt: new Date().toISOString()
+            }
+          : it
+      );
+      persistAndSync({ ...storeState, items: updated });
+      showToast(`Item "${formNama.trim()}" berhasil diperbarui.`);
+    } else {
+      const newItem: SnackFoodItem = {
+        id: `sf-${Date.now()}`,
+        namaItem: formNama.trim(),
+        kategori: formKategori,
+        linkedMenuName: formLinkedMenu.trim() || formNama.trim(),
+        satuanMasuk: formSatuanMasuk.trim() || 'Pack',
+        konversiPorsi: konv,
+        stokSistemPorsi: stok,
+        minStokPorsi: minStok,
+        hppPerPorsi: hpp,
+        expiredTerdekat: formExpired || undefined,
+        updatedAt: new Date().toISOString()
+      };
+      const logs = [...storeState.logs];
+      if (stok > 0) {
+        logs.unshift({
+          id: `sf-log-${Date.now()}`,
+          tanggalWaktu: new Date().toISOString().slice(0, 16).replace('T', ' '),
+          jenis: 'MASUK',
+          itemId: newItem.id,
+          namaItem: newItem.namaItem,
+          qtyPorsi: stok,
+          nilaiModalRp: Math.round(stok * hpp),
+          tglExpired: formExpired || undefined,
+          catatan: 'Stok awal item baru',
+          pic: userRole === 'owner' ? 'Owner' : 'Staff'
+        });
+      }
+      persistAndSync({ ...storeState, items: [newItem, ...storeState.items], logs });
+      showToast(`Item "${newItem.namaItem}" berhasil ditambahkan ke Freezer.`);
+    }
+    setItemModalOpen(false);
+  };
+
+  const handleDeleteItem = (it: SnackFoodItem) => {
+    if (!window.confirm(`Hapus "${it.namaItem}" dari daftar stok freezer?`)) return;
+    persistAndSync({
+      ...storeState,
+      items: storeState.items.filter(i => i.id !== it.id)
+    });
+    showToast(`Item "${it.namaItem}" dihapus.`);
+  };
+
+  const openActionModal = (type: 'MASUK' | 'LOSS' | 'OPNAME', item: SnackFoodItem) => {
+    setActionModal({ type, item });
+    setActUnitMode(type === 'MASUK' ? 'satuan' : 'porsi');
+    setActQty(type === 'OPNAME' ? String(item.stokSistemPorsi) : '1');
+    setActLossKind('RUSAK_BASI');
+    setActExpired(item.expiredTerdekat || '');
+    setActCatatan('');
+    setActPic('');
+    setActPicManual(false);
+    setActAdjustSystem(true);
+  };
+
+  const handleSaveAction = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actionModal) return;
+    const { type, item } = actionModal;
+    const rawQty = Number(actQty) || 0;
+    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const picVal = actPic.trim() || (userRole === 'owner' ? 'Owner' : 'Barista');
+
+    if (type === 'MASUK') {
+      if (rawQty <= 0) return;
+      const addedPorsi = actUnitMode === 'satuan' ? rawQty * item.konversiPorsi : rawQty;
+      const nextExpired = actExpired
+        ? (!item.expiredTerdekat || actExpired < item.expiredTerdekat ? actExpired : item.expiredTerdekat)
+        : item.expiredTerdekat;
+
+      const updatedItems = storeState.items.map(it =>
+        it.id === item.id
+          ? {
+              ...it,
+              stokSistemPorsi: it.stokSistemPorsi + addedPorsi,
+              expiredTerdekat: nextExpired,
+              updatedAt: new Date().toISOString()
+            }
+          : it
+      );
+      const newLog: SnackFoodLog = {
+        id: `sf-log-${Date.now()}`,
+        tanggalWaktu: nowStr,
+        jenis: 'MASUK',
+        itemId: item.id,
+        namaItem: item.namaItem,
+        qtyPorsi: addedPorsi,
+        nilaiModalRp: Math.round(addedPorsi * item.hppPerPorsi),
+        tglExpired: actExpired || undefined,
+        catatan: actCatatan.trim() || `Masuk ${rawQty} ${actUnitMode === 'satuan' ? item.satuanMasuk : 'Porsi'} ke freezer`,
+        pic: picVal
+      };
+      persistAndSync({ ...storeState, items: updatedItems, logs: [newLog, ...storeState.logs] });
+      showToast(`+${addedPorsi} porsi ${item.namaItem} masuk ke stok freezer.`);
+    } else if (type === 'LOSS') {
+      if (rawQty <= 0) return;
+      const updatedItems = storeState.items.map(it =>
+        it.id === item.id
+          ? {
+              ...it,
+              stokSistemPorsi: Math.max(0, it.stokSistemPorsi - rawQty),
+              updatedAt: new Date().toISOString()
+            }
+          : it
+      );
+      const newLog: SnackFoodLog = {
+        id: `sf-log-${Date.now()}`,
+        tanggalWaktu: nowStr,
+        jenis: actLossKind,
+        itemId: item.id,
+        namaItem: item.namaItem,
+        qtyPorsi: rawQty,
+        nilaiModalRp: Math.round(rawQty * item.hppPerPorsi),
+        catatan: actCatatan.trim() || (actLossKind === 'RUSAK_BASI' ? 'Rusak / salah masak / basi' : 'Jatah barista / staf'),
+        pic: picVal
+      };
+      persistAndSync({ ...storeState, items: updatedItems, logs: [newLog, ...storeState.logs] });
+      showToast(`Dicatat ${rawQty} porsi ${item.namaItem} (${LOG_TYPE_META[actLossKind].label}).`);
+    } else if (type === 'OPNAME') {
+      const fisik = Math.max(0, rawQty);
+      const selisih = fisik - item.stokSistemPorsi;
+      const updatedItems = storeState.items.map(it =>
+        it.id === item.id
+          ? {
+              ...it,
+              stokFisikTerakhir: fisik,
+              selisihTerakhir: selisih,
+              stokSistemPorsi: actAdjustSystem ? fisik : it.stokSistemPorsi,
+              lastOpnameAt: nowStr,
+              updatedAt: new Date().toISOString()
+            }
+          : it
+      );
+      const newLog: SnackFoodLog = {
+        id: `sf-log-${Date.now()}`,
+        tanggalWaktu: nowStr,
+        jenis: 'OPNAME',
+        itemId: item.id,
+        namaItem: item.namaItem,
+        qtyPorsi: selisih,
+        nilaiModalRp: Math.round(Math.abs(selisih) * item.hppPerPorsi),
+        catatan:
+          actCatatan.trim() ||
+          `Cek fisik freezer: ${fisik} porsi (Sistem: ${item.stokSistemPorsi}, Selisih: ${selisih > 0 ? `+${selisih}` : selisih})`,
+        pic: picVal
+      };
+      persistAndSync({ ...storeState, items: updatedItems, logs: [newLog, ...storeState.logs] });
+      showToast(`Opname ${item.namaItem} tersimpan (Selisih: ${selisih > 0 ? `+${selisih}` : selisih} porsi).`);
+    }
+
+    setActionModal(null);
+  };
+
+  const handleExportExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const stockRows = storeState.items.map((it, idx) => ({
+      No: idx + 1,
+      'Nama Item': it.namaItem,
+      Kategori: it.kategori,
+      'Menu Kasir': it.linkedMenuName || '-',
+      'Satuan Masuk': it.satuanMasuk,
+      'Konversi (Porsi/Satuan)': it.konversiPorsi,
+      'Stok Freezer (Porsi)': it.stokSistemPorsi,
+      'Fisik Terakhir (Porsi)': it.stokFisikTerakhir ?? '-',
+      'Selisih Terakhir': it.selisihTerakhir ?? 0,
+      'Batas Min (Porsi)': it.minStokPorsi,
+      'HPP / Porsi (Rp)': it.hppPerPorsi,
+      'Expired Terdekat': it.expiredTerdekat || '-'
+    }));
+    const ws1 = XLSX.utils.json_to_sheet(stockRows);
+    XLSX.utils.book_append_sheet(wb, ws1, 'Stok Freezer');
+
+    const logRows = storeState.logs.map((l, idx) => ({
+      No: idx + 1,
+      'Tanggal & Waktu': l.tanggalWaktu,
+      Jenis: LOG_TYPE_META[l.jenis]?.label || l.jenis,
+      'Nama Item': l.namaItem,
+      'Qty (Porsi)': l.qtyPorsi,
+      'Nilai Modal (Rp)': l.nilaiModalRp,
+      Expired: l.tglExpired || '-',
+      Catatan: l.catatan || '',
+      PIC: l.pic || '-'
+    }));
+    const ws2 = XLSX.utils.json_to_sheet(logRows);
+    XLSX.utils.book_append_sheet(wb, ws2, 'Riwayat Mutasi & Loss');
+
+    XLSX.writeFile(wb, `Stok-Snack-Food-${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Toast Notification */}
+      {syncNotice && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-lg border text-xs font-bold flex items-center gap-2 ${
+            syncNotice.type === 'success'
+              ? 'bg-emerald-900 text-white border-emerald-700'
+              : 'bg-rose-900 text-white border-rose-700'
+          }`}
+        >
+          {syncNotice.type === 'success' ? <CheckCircle2 className="h-4 w-4 text-emerald-300" /> : <AlertTriangle className="h-4 w-4 text-rose-300" />}
+          <span>{syncNotice.msg}</span>
+        </div>
+      )}
+
+      {/* Header & Sync Toolbar */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 bg-sky-100 text-sky-800 rounded-xl border border-sky-200 shrink-0">
+              <Package className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black text-slate-900">Stok Snack &amp; Food (Freezer)</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Alur: <strong>1. Input Masuk Freezer</strong> → <strong>2. Auto-Potong Penjualan Kasir</strong> → <strong>3. Catat Loss / Cek Fisik Tutup Shift</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSyncDailySales(false)}
+              className="px-3 py-1.5 text-xs font-bold bg-sky-50 text-sky-800 border border-sky-200 rounded-xl hover:bg-sky-100 transition flex items-center gap-1.5 cursor-pointer"
+              title="Potong stok freezer berdasarkan rekap Pencatatan Harian kasir"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Sync Penjualan Kasir</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handlePullFromSheet(true)}
+              disabled={isSyncing}
+              className="px-3 py-1.5 text-xs font-bold bg-slate-50 text-slate-700 border border-slate-200 rounded-xl hover:bg-slate-100 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" />
+              <span>Tarik dari Sheet</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePushToSheet}
+              disabled={isSyncing}
+              className="px-3 py-1.5 text-xs font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              <span>{isSyncing ? 'Menyimpan...' : 'Simpan ke Sheet'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="px-3 py-1.5 text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded-xl hover:bg-teal-100 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>Export Excel</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openAddItem}
+              className="px-3.5 py-1.5 text-xs font-black bg-amber-500 text-slate-950 rounded-xl hover:bg-amber-600 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              <span>Tambah Item</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4 Summary Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+          <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-800 block">
+              Total Item Freezer
+            </span>
+            <span className="text-xl font-black text-sky-950 mt-1 block">
+              {storeState.items.length} <span className="text-xs font-bold text-sky-700">Item</span>
+            </span>
+          </div>
+
+          <div className={`border rounded-xl p-3.5 ${alerts.lowStockCount > 0 ? 'bg-rose-50/80 border-rose-200' : 'bg-emerald-50/70 border-emerald-200'}`}>
+            <span className={`text-[10px] font-extrabold uppercase tracking-wider block ${alerts.lowStockCount > 0 ? 'text-rose-800' : 'text-emerald-800'}`}>
+              Stok Menipis
+            </span>
+            <span className={`text-xl font-black mt-1 block ${alerts.lowStockCount > 0 ? 'text-rose-700' : 'text-emerald-900'}`}>
+              {alerts.lowStockCount} <span className="text-xs font-bold">Item</span>
+            </span>
+          </div>
+
+          <div className={`border rounded-xl p-3.5 ${alerts.expiredCount + alerts.expiringSoonCount > 0 ? 'bg-amber-50/90 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-900 block">
+              Expired / H-7
+            </span>
+            <span className="text-xl font-black text-amber-950 mt-1 block">
+              {alerts.expiredCount + alerts.expiringSoonCount} <span className="text-xs font-bold text-amber-700">Item</span>
+            </span>
+          </div>
+
+          <div className="bg-rose-50/60 border border-rose-200/80 rounded-xl p-3.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-900 block">
+              Stock Loss Bulan Ini
+            </span>
+            <span className="text-xl font-black text-rose-700 mt-1 block font-mono truncate">
+              {formatRupiah(alerts.monthlyLossRp)}
+            </span>
+            <span className="text-[10px] text-rose-700/80 font-semibold">
+              {alerts.monthlyLossPorsi} porsi (rusak/basi/selisih)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Tabs & Filters */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('stock')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                activeTab === 'stock' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span>Stok Freezer ({storeState.items.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('logs')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                activeTab === 'logs' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>Riwayat Mutasi &amp; Loss ({storeState.logs.length})</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Cari snack / food..."
+                className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none focus:border-amber-500 w-44"
+              />
+            </div>
+
+            {activeTab === 'stock' ? (
+              <>
+                <select
+                  value={filterCategory}
+                  onChange={e => setFilterCategory(e.target.value)}
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+                >
+                  <option value="ALL">Semua Kategori</option>
+                  <option value="Snack">Snack</option>
+                  <option value="Food">Food</option>
+                  <option value="Pastry">Pastry</option>
+                  <option value="Titipan">Titipan</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setFilterOnlyAlert(!filterOnlyAlert)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    filterOnlyAlert ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  ⚠ Bermasalah / Menipis
+                </button>
+              </>
+            ) : (
+              <select
+                value={logTypeFilter}
+                onChange={e => setLogTypeFilter(e.target.value)}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+              >
+                <option value="ALL">Semua Jenis Mutasi</option>
+                <option value="MASUK">Barang Masuk</option>
+                <option value="TERJUAL">Terjual Kasir</option>
+                <option value="RUSAK_BASI">Rusak / Basi</option>
+                <option value="JATAH_STAF">Jatah Staf</option>
+                <option value="OPNAME">Cek Fisik (Opname)</option>
+              </select>
+            )}
+          </div>
+        </div>
+
+        {/* TAB 1: STOCK FREEZER LIST */}
+        {activeTab === 'stock' ? (
+          filteredItems.length === 0 ? (
+            <div className="py-12 text-center text-slate-400 text-xs">
+              Belum ada item snack/food yang cocok dengan filter.
+            </div>
+          ) : (
+            <>
+              {/* Mobile Card View */}
+              <div className="md:hidden space-y-3">
+                {filteredItems.map(it => {
+                  const isLow = it.stokSistemPorsi <= it.minStokPorsi;
+                  const expStatus = getExpiryStatus(it.expiredTerdekat);
+                  const packEstimate = it.konversiPorsi > 1 ? (it.stokSistemPorsi / it.konversiPorsi).toFixed(1) : null;
+                  return (
+                    <div
+                      key={it.id}
+                      className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                        isLow || expStatus === 'expired' ? 'bg-rose-50/40 border-rose-200' : 'bg-slate-50/40 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black text-sm text-slate-900">{it.namaItem}</span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700">
+                              {it.kategori}
+                            </span>
+                          </div>
+                          {it.linkedMenuName && (
+                            <div className="text-[10px] text-sky-700 font-semibold mt-0.5">
+                              Kasir: {it.linkedMenuName}
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-right">
+                          <div className={`text-base font-black ${isLow ? 'text-rose-700' : 'text-slate-900'}`}>
+                            {it.stokSistemPorsi} Porsi
+                          </div>
+                          {packEstimate && (
+                            <div className="text-[10px] text-slate-500 font-mono">
+                              ≈ {packEstimate} {it.satuanMasuk}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        {isLow && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">
+                            Stok Menipis (Min {it.minStokPorsi})
+                          </span>
+                        )}
+                        {expStatus === 'expired' && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">
+                            Expired ({it.expiredTerdekat})
+                          </span>
+                        )}
+                        {expStatus === 'soon' && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
+                            Exp Dekat: {it.expiredTerdekat}
+                          </span>
+                        )}
+                        {it.selisihTerakhir !== undefined && it.selisihTerakhir !== 0 && (
+                          <span className={`px-2 py-0.5 rounded-full font-bold ${it.selisihTerakhir < 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                            Selisih Opname: {it.selisihTerakhir > 0 ? `+${it.selisihTerakhir}` : it.selisihTerakhir}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openActionModal('MASUK', it)}
+                          className="py-1.5 px-2 bg-emerald-600 text-white rounded-xl text-[11px] font-bold text-center cursor-pointer"
+                        >
+                          + Masuk
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openActionModal('LOSS', it)}
+                          className="py-1.5 px-2 bg-rose-50 text-rose-800 border border-rose-200 rounded-xl text-[11px] font-bold text-center cursor-pointer"
+                        >
+                          ⚠ Loss
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openActionModal('OPNAME', it)}
+                          className="py-1.5 px-2 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-xl text-[11px] font-bold text-center cursor-pointer"
+                        >
+                          ✓ Cek Fisik
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/80 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                      <th className="py-2.5 px-3">Item Snack / Food</th>
+                      <th className="py-2.5 px-3">Stok Freezer (Sistem)</th>
+                      <th className="py-2.5 px-3 text-center">Fisik Terakhir</th>
+                      <th className="py-2.5 px-3 text-center">Selisih (Loss)</th>
+                      <th className="py-2.5 px-3">Expired Terdekat</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Aksi Cepat</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredItems.map(it => {
+                      const isLow = it.stokSistemPorsi <= it.minStokPorsi;
+                      const expStatus = getExpiryStatus(it.expiredTerdekat);
+                      const packEstimate = it.konversiPorsi > 1 ? (it.stokSistemPorsi / it.konversiPorsi).toFixed(1) : null;
+                      return (
+                        <tr key={it.id} className="hover:bg-slate-50/70 transition">
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-slate-900 text-sm">{it.namaItem}</div>
+                            <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-slate-500">
+                              <span className="px-1.5 py-0.2 bg-slate-100 rounded font-semibold text-slate-700">{it.kategori}</span>
+                              <span>1 {it.satuanMasuk} = {it.konversiPorsi} porsi</span>
+                              {it.linkedMenuName && <span className="text-sky-700 font-semibold">• Kasir: {it.linkedMenuName}</span>}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className={`font-black text-sm ${isLow ? 'text-rose-700' : 'text-slate-900'}`}>
+                              {it.stokSistemPorsi} Porsi
+                            </div>
+                            {packEstimate && (
+                              <div className="text-[10.5px] text-slate-500 font-mono">≈ {packEstimate} {it.satuanMasuk}</div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
+                            {it.stokFisikTerakhir !== undefined ? `${it.stokFisikTerakhir} porsi` : '-'}
+                          </td>
+                          <td className="py-3 px-3 text-center font-mono font-black">
+                            {it.selisihTerakhir !== undefined ? (
+                              <span className={it.selisihTerakhir < 0 ? 'text-rose-600' : it.selisihTerakhir > 0 ? 'text-emerald-600' : 'text-slate-400'}>
+                                {it.selisihTerakhir > 0 ? `+${it.selisihTerakhir}` : it.selisihTerakhir}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {it.expiredTerdekat ? (
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                expStatus === 'expired'
+                                  ? 'bg-rose-600 text-white'
+                                  : expStatus === 'soon'
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}>
+                                {it.expiredTerdekat}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {isLow ? (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10.5px] font-bold">
+                                Stok Menipis
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
+                                Aman
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openActionModal('MASUK', it)}
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                              >
+                                + Masuk
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openActionModal('LOSS', it)}
+                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                              >
+                                ⚠ Loss
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openActionModal('OPNAME', it)}
+                                className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                              >
+                                ✓ Cek Fisik
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditItem(it)}
+                                className="p-1.5 text-slate-400 hover:text-amber-600 rounded-lg cursor-pointer"
+                                title="Edit Item"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteItem(it)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                                title="Hapus Item"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )
+        ) : (
+          /* TAB 2: MUTATION & LOSS LOGS */
+          filteredLogs.length === 0 ? (
+            <div className="py-12 text-center text-slate-400 text-xs">
+              Belum ada riwayat mutasi stok snack/food.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-3">Waktu</th>
+                    <th className="py-2.5 px-3">Jenis</th>
+                    <th className="py-2.5 px-3">Nama Item</th>
+                    <th className="py-2.5 px-3 text-right">Qty (Porsi)</th>
+                    <th className="py-2.5 px-3 text-right">Nilai Modal</th>
+                    <th className="py-2.5 px-3">Catatan / Alasan</th>
+                    <th className="py-2.5 px-3">PIC</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredLogs.map(log => {
+                    const meta = LOG_TYPE_META[log.jenis] || LOG_TYPE_META.MASUK;
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">{log.tanggalWaktu}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badge}`}>
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">{log.namaItem}</td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold">
+                          {log.jenis === 'MASUK' ? `+${log.qtyPorsi}` : log.qtyPorsi}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-700">
+                          {formatRupiah(log.nilaiModalRp)}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600 max-w-[260px] truncate" title={log.catatan}>
+                          {log.catatan || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-700">{log.pic || '-'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+      </div>
+
+      {/* MODAL 1: ADD / EDIT ITEM */}
+      {itemModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-amber-500 text-slate-950 flex items-center justify-between">
+              <h3 className="font-black text-sm uppercase tracking-wider">
+                {editingItem ? 'Edit Item Snack / Food' : 'Tambah Item Snack / Food Baru'}
+              </h3>
+              <button type="button" onClick={() => setItemModalOpen(false)} className="cursor-pointer">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveItem} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Nama Snack / Food *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formNama}
+                    onChange={e => setFormNama(e.target.value)}
+                    placeholder="Contoh: Dimsum Siomay Ayam"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kategori</label>
+                  <select
+                    value={formKategori}
+                    onChange={e => setFormKategori(e.target.value as SnackFoodCategory)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    <option value="Snack">Snack</option>
+                    <option value="Food">Food</option>
+                    <option value="Pastry">Pastry</option>
+                    <option value="Titipan">Titipan</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Nama Menu di Kasir (untuk Auto-Potong saat Sync Penjualan Harian)
+                </label>
+                <input
+                  type="text"
+                  value={formLinkedMenu}
+                  onChange={e => setFormLinkedMenu(e.target.value)}
+                  placeholder="Samakan dengan Nama Menu di Pencatatan Harian (mis. Kentang)"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Satuan Masuk</label>
+                  <input
+                    type="text"
+                    value={formSatuanMasuk}
+                    onChange={e => setFormSatuanMasuk(e.target.value)}
+                    placeholder="Pack / Kg / Box"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">1 {formSatuanMasuk} = ? Porsi</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={formKonversi}
+                    onChange={e => setFormKonversi(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Stok Saat Ini (Porsi)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={formStokAwal}
+                    onChange={e => setFormStokAwal(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Batas Min (Porsi)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={formMinStok}
+                    onChange={e => setFormMinStok(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">HPP / Porsi (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={formHpp}
+                    onChange={e => setFormHpp(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Expired Terdekat</label>
+                  <input
+                    type="date"
+                    value={formExpired}
+                    onChange={e => setFormExpired(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setItemModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl cursor-pointer"
+                >
+                  Simpan Item
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: QUICK ACTION (MASUK / LOSS / OPNAME) */}
+      {actionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div
+              className={`px-5 py-4 text-white flex items-center justify-between ${
+                actionModal.type === 'MASUK'
+                  ? 'bg-emerald-600'
+                  : actionModal.type === 'LOSS'
+                  ? 'bg-rose-600'
+                  : 'bg-indigo-600'
+              }`}
+            >
+              <div>
+                <h3 className="font-black text-sm uppercase tracking-wider">
+                  {actionModal.type === 'MASUK'
+                    ? '+ Barang Masuk Freezer'
+                    : actionModal.type === 'LOSS'
+                    ? '⚠ Catat Rusak / Basi / Jatah'
+                    : '✓ Cek Fisik Freezer (Opname)'}
+                </h3>
+                <p className="text-[11px] opacity-90 font-semibold">{actionModal.item.namaItem}</p>
+              </div>
+              <button type="button" onClick={() => setActionModal(null)} className="cursor-pointer">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAction} className="p-5 space-y-3 text-xs">
+              {actionModal.type === 'MASUK' && (
+                <div className="flex gap-2 bg-slate-100 p-1 rounded-xl font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setActUnitMode('satuan')}
+                    className={`flex-1 py-1.5 rounded-lg cursor-pointer ${actUnitMode === 'satuan' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600'}`}
+                  >
+                    Input per {actionModal.item.satuanMasuk} (×{actionModal.item.konversiPorsi} porsi)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActUnitMode('porsi')}
+                    className={`flex-1 py-1.5 rounded-lg cursor-pointer ${actUnitMode === 'porsi' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600'}`}
+                  >
+                    Input Langsung Porsi
+                  </button>
+                </div>
+              )}
+
+              {actionModal.type === 'LOSS' && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Jenis Loss / Pengurangan</label>
+                  <select
+                    value={actLossKind}
+                    onChange={e => setActLossKind(e.target.value as 'RUSAK_BASI' | 'JATAH_STAF')}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                  >
+                    <option value="RUSAK_BASI">Rusak / Salah Goreng / Basi / Jatuh</option>
+                    <option value="JATAH_STAF">Jatah Barista / Staf / Tester</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {actionModal.type === 'OPNAME'
+                    ? `Jumlah Fisik di Freezer Sekarang (Stok Sistem: ${actionModal.item.stokSistemPorsi} porsi)`
+                    : `Jumlah (${actionModal.type === 'MASUK' && actUnitMode === 'satuan' ? actionModal.item.satuanMasuk : 'Porsi'})`}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  required
+                  value={actQty}
+                  onChange={e => setActQty(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-base font-mono font-black text-slate-900"
+                />
+                {actionModal.type === 'OPNAME' && (
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] font-bold">
+                    <span>Selisih:</span>
+                    {(() => {
+                      const diff = (Number(actQty) || 0) - actionModal.item.stokSistemPorsi;
+                      return (
+                        <span className={diff < 0 ? 'text-rose-600' : diff > 0 ? 'text-emerald-600' : 'text-slate-600'}>
+                          {diff > 0 ? `+${diff}` : diff} porsi ({formatRupiah(Math.abs(diff) * actionModal.item.hppPerPorsi)})
+                        </span>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+
+              {actionModal.type === 'OPNAME' && (
+                <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={actAdjustSystem}
+                    onChange={e => setActAdjustSystem(e.target.checked)}
+                    className="rounded text-indigo-600"
+                  />
+                  <span>Sesuaikan stok sistem mengikuti hasil hitung fisik freezer</span>
+                </label>
+              )}
+
+              {actionModal.type === 'MASUK' && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Tanggal Expired Batch Ini (Opsional)</label>
+                  <input
+                    type="date"
+                    value={actExpired}
+                    onChange={e => setActExpired(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">PIC / Petugas</label>
+                <select
+                  value={actPicManual ? '__MANUAL__' : actPic}
+                  onChange={e => {
+                    if (e.target.value === '__MANUAL__') {
+                      setActPicManual(true);
+                      setActPic('');
+                    } else {
+                      setActPicManual(false);
+                      setActPic(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                >
+                  <option value="">-- Pilih Barista / PIC --</option>
+                  {baristaNames.map(n => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                  <option value="__MANUAL__">+ Ketik Nama Manual...</option>
+                </select>
+                {actPicManual && (
+                  <input
+                    type="text"
+                    value={actPic}
+                    onChange={e => setActPic(e.target.value)}
+                    placeholder="Nama PIC..."
+                    className="mt-2 w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Catatan / Alasan (Opsional)</label>
+                <input
+                  type="text"
+                  value={actCatatan}
+                  onChange={e => setActCatatan(e.target.value)}
+                  placeholder="Contoh: Belanja pagi / Salah goreng / Cek tutup shift malam"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setActionModal(null)}
+                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className={`px-5 py-2 text-white font-black rounded-xl cursor-pointer ${
+                    actionModal.type === 'MASUK'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : actionModal.type === 'LOSS'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

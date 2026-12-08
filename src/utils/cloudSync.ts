@@ -26,6 +26,7 @@ const SLOT_LABELS: Record<string, string> = {
   barista_schedule: "Jadwal Operasional Barista",
   employee_tasks: "Tugas Karyawan",
   cafe_ratio_config: "Pengaturan Rasio Cafe",
+  snack_food_stock: "Stok Snack & Food (Freezer)",
 };
 
 interface OfflinePendingEntry {

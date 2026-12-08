@@ -71,6 +71,7 @@ const AiChat = lazy(() => import("./components/AiChat"));
 const FixedCostSimulator = lazy(() => import("./components/FixedCostSimulator"));
 const CogsDailySalesPage = lazy(() => import("./components/CogsDailySalesPage"));
 const StockOpnamePage = lazy(() => import("./components/StockOpnamePage"));
+const SnackFoodStockPage = lazy(() => import("./components/SnackFoodStockPage"));
 const BaristaSchedulePage = lazy(() => import("./components/BaristaSchedulePage"));
 const JatahAbsensiReportPage = lazy(() => import("./components/JatahAbsensiReportPage"));
 const CalendarNotesPage = lazy(() => import("./components/CalendarNotesPage"));
@@ -687,7 +688,7 @@ export default function App() {
   // Route protection for Manager and Barista roles
   useEffect(() => {
     if (userRole === "barista") {
-      if (activeTab !== "omset_cogs") {
+      if (activeTab !== "omset_cogs" && activeTab !== "snack_food_stock") {
         setActiveTab("omset_cogs");
       }
     } else if (userRole === "manager") {
@@ -697,6 +698,7 @@ export default function App() {
         "jatah_absensi",
         "shopping_report",
         "cogs",
+        "snack_food_stock",
       ];
       if (!allowedManagerTabs.includes(activeTab)) {
         setActiveTab("employee_tasks");
@@ -730,6 +732,7 @@ export default function App() {
       jatah_absensi: "Laporan Jatah & Absensi Staf (Read-Only)",
       omset_cogs: userRole === "barista" ? "Pencatatan Penjualan & Jatah Harian" : userRole === "manager" ? "Penjualan Menu" : "Analisis COGS & Sales",
       cogs: userRole === "barista" ? "Stok Opname & Resep" : "Stok Opname Bulanan",
+      snack_food_stock: "Stok Snack & Food (Freezer)",
       shopping_report: "Bahan yang Harus Dibelanjakan",
       categories: "Kategori Pengeluaran",
       fixed_cost: "Kinerja Global & Fixed Cost",
@@ -2301,6 +2304,11 @@ export default function App() {
           ? "Audit persediaan bahan baku bar & cek resep minuman"
           : "Pencatatan persediaan bahan baku, stok masuk, stok akhir & audit bulanan",
     },
+    snack_food_stock: {
+      title: "Stok Snack & Food (Freezer)",
+      subtitle:
+        "Monitoring stok masuk freezer, auto-potong penjualan kasir, stock loss & cek fisik",
+    },
     shopping_report: {
       title: "Bahan yang Harus Dibelanjakan (Sheet 4)",
       subtitle:
@@ -2779,6 +2787,12 @@ export default function App() {
               transactions={transactions}
               spreadsheetId={spreadsheetId}
               token={token}
+            />
+          ) : activeTab === "snack_food_stock" ? (
+            <SnackFoodStockPage
+              spreadsheetId={spreadsheetId}
+              token={token}
+              userRole={userRole}
             />
           ) : activeTab === "shopping_report" ? (
             <ShoppingReportPage

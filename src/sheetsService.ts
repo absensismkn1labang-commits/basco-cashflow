@@ -2,6 +2,7 @@ import { Transaction, Barista, ShiftMaster, BaristaScheduleEntry, BaristaRole, S
 import { CalendarNoteActivity, ActivityCategory, ActivityPriority } from './types/calendarNotes';
 import { ShoppingIngredientItem, ShoppingUrgency, ShoppingStatus } from './types/shoppingList';
 import { EmployeeTask } from './types/employeeTask';
+import { SnackFoodItem, SnackFoodLog, SnackFoodStoreState, SnackFoodCategory, SnackFoodLogType } from './utils/snackFoodData';
 import { parseDateString } from './utils';
 import { saveCloudSlot, loadCloudSlot, pushDailySalesToCloud, pullDailySalesFromCloud } from './utils/cloudSync';
 import { DEFAULT_DEBTS, getStoredDebts, saveStoredDebts, CATEGORY_LABELS, DEBT_TYPE_LABELS } from './utils/debtUtils';
@@ -4667,5 +4668,172 @@ export async function fetchJatahHarianReportFromSheet(
   } catch (error) {
     console.error('Error fetching JATAH HARIAN report from sheet:', error);
     return [];
+  }
+}
+
+// --- STOK SNACK & FOOD (FREEZER) SYNC ---
+const SNACK_FOOD_MASTER_TAB = 'Stok Snack & Food (Freezer)';
+const SNACK_FOOD_LOG_TAB = 'Log Mutasi Snack & Food';
+
+export async function fetchSnackFoodFromSheet(
+  spreadsheetId: string,
+  accessToken: string
+): Promise<SnackFoodStoreState | null> {
+  if (!spreadsheetId) return null;
+
+  try {
+    const cloudSlot = await loadCloudSlot<SnackFoodStoreState>('snack_food_stock');
+    if (cloudSlot?.items && Array.isArray(cloudSlot.items) && cloudSlot.items.length > 0) {
+      return cloudSlot;
+    }
+
+    if (!accessToken || accessToken.endsWith('-local-token')) return null;
+
+    const masterRes = await fetchSheetRowsWithFallback(spreadsheetId, SNACK_FOOD_MASTER_TAB, 'A1:L500', accessToken);
+    const items: SnackFoodItem[] = [];
+    if (masterRes?.values && masterRes.values.length > 1) {
+      for (let i = 1; i < masterRes.values.length; i++) {
+        const r = masterRes.values[i];
+        if (!r || !r[1]) continue;
+        items.push({
+          id: (r[0] || `sf-${i}`).trim(),
+          namaItem: String(r[1]).trim(),
+          kategori: (['Snack', 'Food', 'Pastry', 'Titipan'].includes(String(r[2])) ? String(r[2]) : 'Snack') as SnackFoodCategory,
+          linkedMenuName: r[3] ? String(r[3]).trim() : undefined,
+          satuanMasuk: (r[4] || 'Pack').trim(),
+          konversiPorsi: Number(r[5]) || 1,
+          stokSistemPorsi: Number(r[6]) || 0,
+          stokFisikTerakhir: r[7] !== '' && r[7] !== undefined ? Number(r[7]) : undefined,
+          selisihTerakhir: r[8] !== '' && r[8] !== undefined ? Number(r[8]) : undefined,
+          minStokPorsi: Number(r[9]) || 0,
+          hppPerPorsi: Number(r[10]) || 0,
+          expiredTerdekat: r[11] ? normalizeDateString(String(r[11])) || String(r[11]).trim() : undefined,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+
+    const logRes = await fetchSheetRowsWithFallback(spreadsheetId, SNACK_FOOD_LOG_TAB, 'A1:J1000', accessToken);
+    const logs: SnackFoodLog[] = [];
+    if (logRes?.values && logRes.values.length > 1) {
+      for (let i = 1; i < logRes.values.length; i++) {
+        const r = logRes.values[i];
+        if (!r || !r[3]) continue;
+        logs.push({
+          id: (r[0] || `sf-log-${i}`).trim(),
+          tanggalWaktu: String(r[1] || '').trim(),
+          jenis: (['MASUK', 'TERJUAL', 'RUSAK_BASI', 'JATAH_STAF', 'OPNAME'].includes(String(r[2])) ? String(r[2]) : 'MASUK') as SnackFoodLogType,
+          itemId: String(r[3] || '').trim(),
+          namaItem: String(r[4] || '').trim(),
+          qtyPorsi: Number(r[5]) || 0,
+          nilaiModalRp: Number(r[6]) || 0,
+          tglExpired: r[7] ? String(r[7]).trim() : undefined,
+          catatan: r[8] ? String(r[8]).trim() : undefined,
+          pic: r[9] ? String(r[9]).trim() : undefined
+        });
+      }
+    }
+
+    if (items.length === 0 && logs.length === 0) return null;
+    return { items, logs, updatedAt: Date.now() };
+  } catch (err) {
+    console.warn('Gagal menarik Stok Snack & Food dari Google Sheets:', err);
+    return null;
+  }
+}
+
+export async function saveSnackFoodToSheet(
+  spreadsheetId: string,
+  state: SnackFoodStoreState,
+  accessToken: string
+): Promise<void> {
+  try {
+    await saveCloudSlot('snack_food_stock', state);
+  } catch {}
+
+  if (!spreadsheetId || !accessToken || accessToken.endsWith('-local-token')) return;
+
+  try {
+    await createCustomSheetTab(spreadsheetId, SNACK_FOOD_MASTER_TAB, accessToken);
+    const masterHeaders = [
+      'ID Item',
+      'Nama Snack / Food',
+      'Kategori',
+      'Nama Menu Kasir (Auto Potong)',
+      'Satuan Masuk',
+      'Konversi (Porsi/Satuan)',
+      'Stok Freezer (Porsi)',
+      'Fisik Terakhir (Porsi)',
+      'Selisih Terakhir',
+      'Batas Min (Porsi)',
+      'HPP / Porsi (Rp)',
+      'Expired Terdekat'
+    ];
+    const masterRows = state.items.map(it => [
+      it.id,
+      it.namaItem,
+      it.kategori,
+      it.linkedMenuName || '',
+      it.satuanMasuk,
+      it.konversiPorsi,
+      it.stokSistemPorsi,
+      it.stokFisikTerakhir ?? '',
+      it.selisihTerakhir ?? '',
+      it.minStokPorsi,
+      it.hppPerPorsi,
+      it.expiredTerdekat || ''
+    ]);
+    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${SNACK_FOOD_MASTER_TAB}'!A1:L500`)}:clear`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${SNACK_FOOD_MASTER_TAB}'!A1`)}?valueInputOption=USER_ENTERED`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ values: [masterHeaders, ...masterRows] })
+    });
+
+    await createCustomSheetTab(spreadsheetId, SNACK_FOOD_LOG_TAB, accessToken);
+    const logHeaders = [
+      'ID Log',
+      'Tanggal & Waktu',
+      'Jenis Mutasi',
+      'ID Item',
+      'Nama Snack / Food',
+      'Qty (Porsi)',
+      'Nilai Modal (Rp)',
+      'Tgl Expired',
+      'Catatan / Alasan',
+      'PIC'
+    ];
+    const logRows = state.logs.slice(0, 800).map(l => [
+      l.id,
+      l.tanggalWaktu,
+      l.jenis,
+      l.itemId,
+      l.namaItem,
+      l.qtyPorsi,
+      l.nilaiModalRp,
+      l.tglExpired || '',
+      l.catatan || '',
+      l.pic || ''
+    ]);
+    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${SNACK_FOOD_LOG_TAB}'!A1:J1000`)}:clear`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${SNACK_FOOD_LOG_TAB}'!A1`)}?valueInputOption=USER_ENTERED`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ values: [logHeaders, ...logRows] })
+    });
+  } catch (err) {
+    console.warn('Gagal menyimpan Stok Snack & Food ke Google Sheets:', err);
   }
 }

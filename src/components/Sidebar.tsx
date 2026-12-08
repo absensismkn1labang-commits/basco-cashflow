@@ -29,16 +29,18 @@ import {
   ShoppingCart,
   UserCheck,
   History,
-  Database
+  Database,
+  Package
 } from 'lucide-react';
 import { logout } from '../firebase';
 import { CALENDAR_NOTES_STORAGE_KEY, DEFAULT_CALENDAR_ACTIVITIES, computeH1Alerts } from '../utils/calendarNotesData';
 import { getStoredDebts, getDueDateStatus } from '../utils/debtUtils';
 import { SHOPPING_LIST_STORAGE_KEY, DEFAULT_SHOPPING_ITEMS, computeShoppingMetrics } from '../utils/shoppingListData';
+import { SNACK_FOOD_STORAGE_KEY, DEFAULT_SNACK_FOOD_ITEMS, computeSnackFoodAlerts } from '../utils/snackFoodData';
 import { AppRole } from '../types';
 import { fetchMySqlStatus, retryMySqlConnection, MySqlStatusInfo } from '../utils/mysqlSync';
 
-export type TabType = 'dashboard' | 'employee_tasks' | 'calendar_notes' | 'barista_schedule' | 'jatah_absensi' | 'omset_cogs' | 'cogs' | 'shopping_report' | 'categories' | 'fixed_cost' | 'debt_tracker' | 'ai_chat' | 'usage_history';
+export type TabType = 'dashboard' | 'employee_tasks' | 'calendar_notes' | 'barista_schedule' | 'jatah_absensi' | 'omset_cogs' | 'cogs' | 'snack_food_stock' | 'shopping_report' | 'categories' | 'fixed_cost' | 'debt_tracker' | 'ai_chat' | 'usage_history';
 
 interface SidebarProps {
   user: User;
@@ -107,6 +109,21 @@ export default function Sidebar({
   };
 
   // Compute H-1 alerts count for sidebar badge
+  const [snackFoodAlertCount, setSnackFoodAlertCount] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(SNACK_FOOD_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.items)) {
+          return computeSnackFoodAlerts(parsed.items, parsed.logs || []).totalAlertBadge;
+        }
+      }
+      return computeSnackFoodAlerts(DEFAULT_SNACK_FOOD_ITEMS, []).totalAlertBadge;
+    } catch {
+      return 0;
+    }
+  });
+
   const [h1AlertCount, setH1AlertCount] = useState<number>(() => {
     try {
       const saved = localStorage.getItem(CALENDAR_NOTES_STORAGE_KEY);
@@ -215,6 +232,14 @@ export default function Sidebar({
               highlight: true,
               description: 'Form input penjualan & jatah menu'
             },
+            { 
+              id: 'snack_food_stock' as TabType, 
+              label: 'Stok Snack & Food', 
+              icon: Package,
+              badge: snackFoodAlertCount > 0 ? `${snackFoodAlertCount} Alert` : undefined,
+              badgeColor: snackFoodAlertCount > 0 ? ('rose' as const) : undefined,
+              description: 'Freezer, cek fisik & stock loss'
+            },
           ]
         }
       ];
@@ -263,6 +288,14 @@ export default function Sidebar({
               label: 'Stok Opname Bulanan', 
               icon: ClipboardList,
               description: 'Audit bahan baku & inventory'
+            },
+            { 
+              id: 'snack_food_stock' as TabType, 
+              label: 'Stok Snack & Food', 
+              icon: Package,
+              badge: snackFoodAlertCount > 0 ? `${snackFoodAlertCount} Alert` : undefined,
+              badgeColor: snackFoodAlertCount > 0 ? ('rose' as const) : undefined,
+              description: 'Freezer, stock loss & opname'
             },
           ]
         }
@@ -334,6 +367,14 @@ export default function Sidebar({
             description: 'Audit bahan baku & inventory'
           },
           { 
+            id: 'snack_food_stock' as TabType, 
+            label: 'Stok Snack & Food', 
+            icon: Package,
+            badge: snackFoodAlertCount > 0 ? `${snackFoodAlertCount} Alert` : undefined,
+            badgeColor: snackFoodAlertCount > 0 ? ('rose' as const) : undefined,
+            description: 'Freezer, stock loss & opname'
+          },
+          { 
             id: 'categories' as TabType, 
             label: 'Kategori Pengeluaran', 
             icon: Layers,
@@ -373,7 +414,7 @@ export default function Sidebar({
         ]
       }
     ];
-  }, [userRole, isManagerMode, h1AlertCount, shoppingUrgentCount, shoppingNeedCount, debtAlertCount]);
+  }, [userRole, isManagerMode, h1AlertCount, shoppingUrgentCount, shoppingNeedCount, debtAlertCount, snackFoodAlertCount]);
 
   return (
     <>
