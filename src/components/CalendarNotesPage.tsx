@@ -745,21 +745,53 @@ export default function CalendarNotesPage({
     setSelectedCalendarDate(copiedNotes[0].tanggal);
   };
 
-  // Activities for currently displayed month (sorted chronologically)
+  // Monthly list filter, search & pagination states
+  const [monthlyListSearch, setMonthlyListSearch] = useState('');
+  const [monthlyStatusFilter, setMonthlyStatusFilter] = useState<'ALL' | 'completed' | 'pending'>('ALL');
+  const [monthlyPageSize, setMonthlyPageSize] = useState<number>(25);
+  const [monthlyPage, setMonthlyPage] = useState<number>(1);
+
+  // Activities for currently displayed month (sorted newest first)
   const currentMonthActivities = useMemo(() => {
     const currentYm = `${year}-${String(month + 1).padStart(2, '0')}`;
     return filteredActivities
       .filter(a => a.tanggal && a.tanggal.startsWith(currentYm))
       .sort((a, b) => {
-        if (a.tanggal !== b.tanggal) return a.tanggal.localeCompare(b.tanggal);
-        return (a.waktuMulai || '').localeCompare(b.waktuMulai || '');
+        if (a.tanggal !== b.tanggal) return b.tanggal.localeCompare(a.tanggal);
+        const createdCmp = (b.createdAt || '').localeCompare(a.createdAt || '');
+        if (createdCmp !== 0) return createdCmp;
+        return (b.waktuMulai || '').localeCompare(a.waktuMulai || '');
       });
   }, [filteredActivities, year, month]);
+
+  const filteredMonthlyActivities = useMemo(() => {
+    return currentMonthActivities.filter(act => {
+      if (monthlyStatusFilter === 'completed' && !act.isCompleted) return false;
+      if (monthlyStatusFilter === 'pending' && act.isCompleted) return false;
+      if (monthlyListSearch.trim()) {
+        const q = monthlyListSearch.trim().toLowerCase();
+        const haystack = `${act.judul} ${act.deskripsi || ''} ${act.kategori} ${act.penanggungJawab || ''} ${act.lokasi || ''} ${act.tanggal}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [currentMonthActivities, monthlyStatusFilter, monthlyListSearch]);
+
+  const totalMonthlyPages = Math.max(1, Math.ceil(filteredMonthlyActivities.length / monthlyPageSize));
+  const safeMonthlyPage = Math.min(monthlyPage, totalMonthlyPages);
+  const paginatedMonthlyActivities = useMemo(() => {
+    const start = (safeMonthlyPage - 1) * monthlyPageSize;
+    return filteredMonthlyActivities.slice(start, start + monthlyPageSize);
+  }, [filteredMonthlyActivities, safeMonthlyPage, monthlyPageSize]);
+
+  useEffect(() => {
+    setMonthlyPage(1);
+  }, [year, month, monthlyListSearch, monthlyStatusFilter, monthlyPageSize]);
 
   // Export 1-month activities to PDF
   const handleExportMonthlyPdf = () => {
     if (currentMonthActivities.length === 0) {
-      alert(`Belum ada kegiatan pada bulan ${monthName} ${year} untuk diexport.`);
+      alert(`Belum ada kegiatan pada bulan ${monthName} untuk diexport.`);
       return;
     }
 
@@ -771,7 +803,7 @@ export default function CalendarNotesPage({
 
     doc.setFontSize(14);
     doc.setFont('helvetica', 'bold');
-    doc.text(`Laporan Kegiatan & Agenda Kalender - ${monthName} ${year}`, 14, 15);
+    doc.text(`Laporan Kegiatan & Agenda Kalender - ${monthName}`, 14, 15);
 
     const completedCount = currentMonthActivities.filter(a => a.isCompleted).length;
     const totalEstimasi = currentMonthActivities.reduce((sum, a) => sum + (a.nominalEstimasi || 0), 0);
@@ -847,7 +879,7 @@ export default function CalendarNotesPage({
   // Export 1-month activities to Excel (.xlsx)
   const handleExportMonthlyExcel = () => {
     if (currentMonthActivities.length === 0) {
-      alert(`Belum ada kegiatan pada bulan ${monthName} ${year} untuk diexport.`);
+      alert(`Belum ada kegiatan pada bulan ${monthName} untuk diexport.`);
       return;
     }
 
@@ -892,7 +924,7 @@ export default function CalendarNotesPage({
     ];
 
     const wb = XLSX.utils.book_new();
-    const sheetTitle = `${monthName} ${year}`.slice(0, 31);
+    const sheetTitle = `${monthName}`.slice(0, 31);
     XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
 
     const ymFile = `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -920,7 +952,7 @@ export default function CalendarNotesPage({
   const todayStr = new Date().toISOString().split('T')[0];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 w-full max-w-none pb-12">
       
       {/* ============================================================ */}
       {/* 1. TOP HEADER & METRIC SUMMARY */}
@@ -1402,7 +1434,7 @@ export default function CalendarNotesPage({
                   type="button"
                   onClick={handleExportMonthlyPdf}
                   className="px-2.5 py-1 text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 rounded-lg hover:bg-rose-100 transition flex items-center space-x-1 cursor-pointer"
-                  title={`Export PDF seluruh kegiatan bulan ${monthName} ${year}`}
+                  title={`Export PDF seluruh kegiatan bulan ${monthName}`}
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Export PDF</span>
@@ -1411,7 +1443,7 @@ export default function CalendarNotesPage({
                   type="button"
                   onClick={handleExportMonthlyExcel}
                   className="px-2.5 py-1 text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded-lg hover:bg-teal-100 transition flex items-center space-x-1 cursor-pointer"
-                  title={`Export Excel (.xlsx) seluruh kegiatan bulan ${monthName} ${year}`}
+                  title={`Export Excel (.xlsx) seluruh kegiatan bulan ${monthName}`}
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   <span>Export Excel</span>
@@ -1746,14 +1778,14 @@ export default function CalendarNotesPage({
 
         {/* Monthly Activities List Below Calendar */}
         <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-3">
             <div className="flex items-center gap-2">
               <ListTodo className="h-5 w-5 text-amber-600" />
               <h3 className="text-base font-black text-slate-900 capitalize">
-                Daftar Kegiatan Bulan {monthName} {year}
+                Daftar Kegiatan Bulan {monthName}
               </h3>
               <span className="text-xs font-bold bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full">
-                {currentMonthActivities.length} Kegiatan
+                {filteredMonthlyActivities.length} Kegiatan
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1784,15 +1816,67 @@ export default function CalendarNotesPage({
             </div>
           </div>
 
-          {currentMonthActivities.length === 0 ? (
+          {/* Search, Status Filter (Selesai / Tidak Selesai), and Page Size (25/50/100) */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 bg-slate-50/80 p-2.5 rounded-xl border border-slate-200/80">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                value={monthlyListSearch}
+                onChange={(e) => setMonthlyListSearch(e.target.value)}
+                placeholder="Cari kegiatan, deskripsi, kategori, PIC..."
+                className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-amber-500"
+              />
+              {monthlyListSearch && (
+                <button
+                  type="button"
+                  onClick={() => setMonthlyListSearch('')}
+                  className="absolute right-2 top-2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="Hapus pencarian"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500">Status:</span>
+                <select
+                  value={monthlyStatusFilter}
+                  onChange={(e) => setMonthlyStatusFilter(e.target.value as 'ALL' | 'completed' | 'pending')}
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-amber-500 cursor-pointer"
+                >
+                  <option value="ALL">Semua Status</option>
+                  <option value="pending">Tidak Selesai</option>
+                  <option value="completed">Selesai</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500">Tampilkan:</span>
+                <select
+                  value={monthlyPageSize}
+                  onChange={(e) => setMonthlyPageSize(Number(e.target.value))}
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-amber-500 cursor-pointer"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {filteredMonthlyActivities.length === 0 ? (
             <div className="text-center py-8 text-slate-500 text-xs">
-              Belum ada kegiatan terjadwal pada bulan {monthName} {year}.
+              Belum ada kegiatan yang cocok pada bulan {monthName}.
             </div>
           ) : (
             <>
               {/* Mobile Card View */}
               <div className="md:hidden space-y-2.5">
-                {currentMonthActivities.map((act) => {
+                {paginatedMonthlyActivities.map((act) => {
                   const catStyle = CATEGORY_COLORS[act.kategori] || CATEGORY_COLORS['Lain-lain'];
                   const prioStyle = PRIORITY_CONFIG[act.prioritas];
                   return (
@@ -1882,7 +1966,7 @@ export default function CalendarNotesPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {currentMonthActivities.map((act) => {
+                  {paginatedMonthlyActivities.map((act) => {
                     const catStyle = CATEGORY_COLORS[act.kategori] || CATEGORY_COLORS['Lain-lain'];
                     const prioStyle = PRIORITY_CONFIG[act.prioritas];
                     return (
@@ -1961,6 +2045,35 @@ export default function CalendarNotesPage({
                 </tbody>
               </table>
             </div>
+
+            {totalMonthlyPages > 1 && (
+              <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <span>
+                  Menampilkan <strong>{(safeMonthlyPage - 1) * monthlyPageSize + 1}</strong>–<strong>{Math.min(safeMonthlyPage * monthlyPageSize, filteredMonthlyActivities.length)}</strong> dari <strong>{filteredMonthlyActivities.length}</strong> kegiatan
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeMonthlyPage <= 1}
+                    onClick={() => setMonthlyPage(p => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-bold disabled:opacity-40 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Sebelumnya
+                  </button>
+                  <span className="px-2 font-bold text-slate-800">
+                    Hal {safeMonthlyPage} / {totalMonthlyPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeMonthlyPage >= totalMonthlyPages}
+                    onClick={() => setMonthlyPage(p => Math.min(totalMonthlyPages, p + 1))}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-bold disabled:opacity-40 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              </div>
+            )}
             </>
           )}
         </div>
