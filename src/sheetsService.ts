@@ -4837,3 +4837,106 @@ export async function saveSnackFoodToSheet(
     console.warn('Gagal menyimpan Stok Snack & Food ke Google Sheets:', err);
   }
 }
+
+// --- FORM RESPONSES 2 (SISA STOK HARIAN VIA IMPORTRANGE) ---
+export interface DailyRemainingStockRow {
+  date: string; // YYYY-MM-DD
+  values: Record<string, number>; // ingredient header -> remaining stock number
+}
+
+export async function fetchFormResponses2StockFromSheet(
+  spreadsheetId: string,
+  accessToken: string
+): Promise<{ tabName: string; headers: string[]; rows: DailyRemainingStockRow[] } | null> {
+  if (!spreadsheetId) return null;
+
+  let effectiveToken = accessToken;
+  if (!effectiveToken || effectiveToken.endsWith('-local-token')) {
+    const shared = await getValidSharedAuthToken();
+    if (shared) effectiveToken = shared;
+  }
+
+  const tabCandidates = ['Form Responses 2', 'Sisa Stok Harian', 'Sisa Stok', 'Form Responses'];
+  let detectedTab = 'Form Responses 2';
+
+  if (effectiveToken && !effectiveToken.endsWith('-local-token')) {
+    try {
+      const metaRes = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`,
+        { headers: { Authorization: `Bearer ${effectiveToken}` } }
+      );
+      if (metaRes.ok) {
+        const meta = await metaRes.json();
+        const sheetList: string[] = (meta.sheets || []).map((s: any) => s.properties?.title).filter(Boolean);
+        const exact = tabCandidates.find(c => sheetList.some(t => t.trim().toLowerCase() === c.toLowerCase()));
+        if (exact) {
+          detectedTab = sheetList.find(t => t.trim().toLowerCase() === exact.toLowerCase()) || exact;
+        } else {
+          const partial = sheetList.find(t => /form\s*responses\s*2|sisa\s*stok/i.test(t));
+          if (partial) detectedTab = partial;
+        }
+      }
+    } catch {
+      // fallback to default tab name
+    }
+  }
+
+  try {
+    const res = await fetchSheetRowsWithFallback(spreadsheetId, detectedTab, 'A1:AZ2000', effectiveToken || '');
+    const values = res?.values;
+    if (!values || values.length < 2) return null;
+
+    const rawHeaders = values[0].map((h: any) => String(h || '').trim());
+    let dateIdx = rawHeaders.findIndex(h => /^(tanggal|timestamp|date|waktu)/i.test(h));
+    if (dateIdx < 0) dateIdx = 0;
+
+    const ignoredHeaderRegex = /^(no\.?|timestamp|tanggal|date|waktu|email|nama(\s+petugas|\s+barista)?|pic|petugas|shift|catatan|keterangan|status)$/i;
+    const ingredientCols: { idx: number; name: string }[] = [];
+    rawHeaders.forEach((h, idx) => {
+      if (idx === dateIdx || !h || ignoredHeaderRegex.test(h)) return;
+      ingredientCols.push({ idx, name: h });
+    });
+
+    const parseStockNum = (raw: any): number | null => {
+      if (raw === undefined || raw === null) return null;
+      const str = String(raw).trim();
+      if (!str || str === '-') return null;
+      const match = str.replace(/\./g, '').replace(',', '.').match(/-?\d+(\.\d+)?/);
+      if (!match) return null;
+      const num = parseFloat(match[0]);
+      return isNaN(num) ? null : num;
+    };
+
+    const rows: DailyRemainingStockRow[] = [];
+    for (let i = 1; i < values.length; i++) {
+      const r = values[i];
+      if (!r || r.length === 0) continue;
+      const rawDate = String(r[dateIdx] || '').trim().split(' ')[0];
+      if (!rawDate) continue;
+      const normDate = normalizeDateString(rawDate);
+      if (!normDate || !/^\d{4}-\d{2}-\d{2}$/.test(normDate)) continue;
+
+      const rowVals: Record<string, number> = {};
+      ingredientCols.forEach(col => {
+        const val = parseStockNum(r[col.idx]);
+        if (val !== null) {
+          rowVals[col.name] = val;
+        }
+      });
+
+      if (Object.keys(rowVals).length > 0) {
+        rows.push({ date: normDate, values: rowVals });
+      }
+    }
+
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    return {
+      tabName: detectedTab,
+      headers: ingredientCols.map(c => c.name),
+      rows
+    };
+  } catch (err) {
+    console.warn('Gagal membaca Form Responses 2:', err);
+    return null;
+  }
+}

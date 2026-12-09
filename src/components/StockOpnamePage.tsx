@@ -46,7 +46,9 @@ import {
   fetchIngredientsFromSheet, 
   saveIngredientsToSheet,
   fetchMenuCatalogFromSheet,
-  fetchDailySalesFromSheet
+  fetchDailySalesFromSheet,
+  fetchFormResponses2StockFromSheet,
+  fetchIncomingBatchesFromSheet
 } from '../sheetsService';
 
 export interface StockItemMaster {
@@ -607,6 +609,148 @@ export default function StockOpnamePage({ transactions = [], spreadsheetId, toke
   };
 
   // Sync / Apply all automatic calculated usage values from monthly sales + jatah
+  const [isSyncingFormResponses, setIsSyncingFormResponses] = useState(false);
+  const [formResponsesSyncInfo, setFormResponsesSyncInfo] = useState<string | null>(null);
+
+  // Sync Stok Awal (Akhir Bulan Lalu) & Sisa Akhir (Akhir Bulan Ini) from Form Responses 2 (IMPORTRANGE)
+  // AND Stok Masuk (Bulan Ini) from Barang Masuk & Pembelian
+  const handleSyncFormResponsesAndIncoming = async () => {
+    setIsSyncingFormResponses(true);
+    try {
+      const [yStr, mStr] = selectedMonth.split('-');
+      const yNum = parseInt(yStr, 10);
+      const mNum = parseInt(mStr, 10);
+      const prevDateObj = new Date(yNum, mNum - 2, 1);
+      const prevMonthYm = `${prevDateObj.getFullYear()}-${String(prevDateObj.getMonth() + 1).padStart(2, '0')}`;
+
+      const [formRes, remoteIncoming] = await Promise.all([
+        fetchFormResponses2StockFromSheet(spreadsheetId || '', token || ''),
+        fetchIncomingBatchesFromSheet(spreadsheetId || '', token || '').catch(() => null)
+      ]);
+
+      // Gather incoming batches for selectedMonth (Cloud/Sheet + localStorage fallback)
+      let allBatches: any[] = Array.isArray(remoteIncoming) ? remoteIncoming : [];
+      if (allBatches.length === 0) {
+        try {
+          const rawLocal = localStorage.getItem('aruskas_cogs_incoming_batches');
+          const parsed = rawLocal ? JSON.parse(rawLocal) : [];
+          if (Array.isArray(parsed)) allBatches = parsed;
+        } catch {}
+      }
+      const monthBatches = allBatches.filter(b => b?.tanggal && String(b.tanggal).startsWith(selectedMonth));
+
+      // Determine Stok Awal row (latest in prevMonthYm, or earliest in selectedMonth) and Stok Akhir row (latest in selectedMonth)
+      const prevMonthRows = (formRes?.rows || []).filter(r => r.date.startsWith(prevMonthYm));
+      const currMonthRows = (formRes?.rows || []).filter(r => r.date.startsWith(selectedMonth));
+      const awalRow = prevMonthRows.length > 0
+        ? prevMonthRows[prevMonthRows.length - 1]
+        : (currMonthRows.length > 0 ? currMonthRows[0] : null);
+      const akhirRow = currMonthRows.length > 0 ? currMonthRows[currMonthRows.length - 1] : null;
+
+      if (!awalRow && !akhirRow && monthBatches.length === 0) {
+        alert(
+          `Belum ditemukan data pada tab "Form Responses 2" maupun "Barang Masuk & Pembelian" untuk periode ${selectedMonth}.\n\nPastikan Anda sudah menambahkan tab "Form Responses 2" (rumus IMPORTRANGE dari spreadsheet REPORT) di spreadsheet Dasbor Arus Kas Keuangan.`
+        );
+        return;
+      }
+
+      const normKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const findMatchingHeaderVal = (rowVals: Record<string, number> | undefined, itemName: string): number | null => {
+        if (!rowVals) return null;
+        const target = normKey(itemName);
+        if (!target) return null;
+        for (const [hdr, val] of Object.entries(rowVals)) {
+          if (normKey(hdr) === target) return val;
+        }
+        for (const [hdr, val] of Object.entries(rowVals)) {
+          const nh = normKey(hdr);
+          if (nh && (nh.includes(target) || target.includes(nh))) return val;
+        }
+        return null;
+      };
+
+      let matchedAwalCount = 0;
+      let matchedAkhirCount = 0;
+      let matchedMasukCount = 0;
+
+      setOpnameEntries(prev => {
+        const next = { ...prev };
+        masterItems.forEach(item => {
+          const current = next[item.id] || {
+            itemId: item.id,
+            stokAwal: 0,
+            stokMasuk: 0,
+            terpakai: monthlyRecipeUsageMap[item.id]?.totalQuantity || 0,
+            sisaDiBar: 0,
+            wasteLoss: 0,
+            catatanLoss: ''
+          };
+
+          const awalVal = findMatchingHeaderVal(awalRow?.values, item.namaBahan);
+          const akhirVal = findMatchingHeaderVal(akhirRow?.values, item.namaBahan);
+
+          const itemNorm = normKey(item.namaBahan);
+          const masukSum = monthBatches
+            .filter(b => {
+              if (b.ingredientId && b.ingredientId === item.id) return true;
+              const bn = normKey(String(b.namaBahan || ''));
+              return bn && (bn === itemNorm || bn.includes(itemNorm) || itemNorm.includes(bn));
+            })
+            .reduce((sum, b) => sum + (Number(b.jumlah) || 0), 0);
+
+          if (awalVal !== null) matchedAwalCount += 1;
+          if (akhirVal !== null) matchedAkhirCount += 1;
+          if (masukSum > 0) matchedMasukCount += 1;
+
+          const nextStokAwal = awalVal !== null ? awalVal : current.stokAwal;
+          const nextStokMasuk = masukSum > 0 ? masukSum : current.stokMasuk;
+          const nextSisaDiBar = akhirVal !== null ? akhirVal : current.sisaDiBar;
+          const nextTerpakai = current.terpakai || monthlyRecipeUsageMap[item.id]?.totalQuantity || 0;
+
+          // Aktual Terpakai = Stok Awal + Masuk - Sisa Akhir; Loss = Aktual - Teoritis (Terpakai)
+          const actualUsed = nextStokAwal + nextStokMasuk - nextSisaDiBar;
+          const nextWasteLoss = Math.max(0, Math.round((actualUsed - nextTerpakai) * 100) / 100);
+
+          next[item.id] = {
+            ...current,
+            stokAwal: nextStokAwal,
+            stokMasuk: nextStokMasuk,
+            sisaDiBar: nextSisaDiBar,
+            terpakai: nextTerpakai,
+            wasteLoss: nextWasteLoss
+          };
+        });
+
+        localStorage.setItem(`basco_opname_draft_${selectedMonth}`, JSON.stringify(next));
+        localStorage.setItem(`basco_opname_updated_at_${selectedMonth}`, String(Date.now()));
+        hasPendingSyncRef.current = true;
+        return next;
+      });
+
+      const infoParts: string[] = [];
+      if (formRes) {
+        infoParts.push(
+          `${formRes.tabName} (Awal: ${awalRow?.date || '-'}, Akhir: ${akhirRow?.date || '-'})`
+        );
+      }
+      infoParts.push(`Barang Masuk ${selectedMonth}: ${monthBatches.length} batch`);
+      setFormResponsesSyncInfo(infoParts.join(' • '));
+
+      alert(
+        `✅ Sinkronisasi Selesai (${selectedMonth})!\n` +
+        `• Stok Awal cocok: ${matchedAwalCount} bahan (${awalRow?.date || 'tidak ada data bulan lalu'})\n` +
+        `• Sisa Akhir cocok: ${matchedAkhirCount} bahan (${akhirRow?.date || 'tidak ada data bulan ini'})\n` +
+        `• Barang Masuk cocok: ${matchedMasukCount} bahan (${monthBatches.length} transaksi)\n\n` +
+        `Waste/Loss otomatis dihitung: (Stok Awal + Barang Masuk - Sisa Akhir) - Bahan Terpakai Resep.`
+      );
+    } catch (err: any) {
+      console.error('Sync Form Responses 2 error:', err);
+      alert(`Gagal menarik data Form Responses 2 / Barang Masuk: ${err?.message || 'Periksa koneksi internet.'}`);
+    } finally {
+      setIsSyncingFormResponses(false);
+    }
+  };
+
   const handleApplyAllAutoUsage = () => {
     setOpnameEntries(prev => {
       const next = { ...prev };
@@ -1118,18 +1262,36 @@ export default function StockOpnamePage({ transactions = [], spreadsheetId, toke
             </span>
             <p className="text-[11.5px] text-amber-900 font-medium mt-0.5 leading-relaxed">
               Bahan baku terhubung dengan master list Kalkulator HPP ({masterItems.length} bahan baku). Total pemakaian bulan <span className="font-bold">{selectedMonth}</span> dikalkulasikan dari <span className="font-bold text-amber-950">{monthTotalCups} porsi (terjual + jatah barista)</span>.
+              {formResponsesSyncInfo && (
+                <span className="block text-[10.5px] text-emerald-800 font-bold mt-1">
+                  ✓ Sumber tersinkron: {formResponsesSyncInfo}
+                </span>
+              )}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleApplyAllAutoUsage}
-          className="px-4 py-2 bg-amber-900 hover:bg-amber-950 text-amber-300 font-black rounded-xl text-xs transition cursor-pointer shadow-xs flex items-center space-x-1.5 shrink-0"
-        >
-          <RefreshCw className="h-4 w-4 text-amber-400" />
-          <span>Sync Bahan Terpakai dari Penjualan</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleSyncFormResponsesAndIncoming}
+            disabled={isSyncingFormResponses}
+            className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-black rounded-xl text-xs transition cursor-pointer shadow-xs flex items-center space-x-1.5"
+            title="Tarik Stok Awal & Sisa Akhir dari tab Form Responses 2 (IMPORTRANGE) + Barang Masuk bulan ini"
+          >
+            <FileSpreadsheet className={`h-4 w-4 ${isSyncingFormResponses ? 'animate-spin' : ''}`} />
+            <span>{isSyncingFormResponses ? 'Menarik Data...' : 'Tarik Form Responses 2 & Barang Masuk'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleApplyAllAutoUsage}
+            className="px-4 py-2 bg-amber-900 hover:bg-amber-950 text-amber-300 font-black rounded-xl text-xs transition cursor-pointer shadow-xs flex items-center space-x-1.5"
+          >
+            <RefreshCw className="h-4 w-4 text-amber-400" />
+            <span>Sync Bahan Terpakai dari Penjualan</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards Summary */}
