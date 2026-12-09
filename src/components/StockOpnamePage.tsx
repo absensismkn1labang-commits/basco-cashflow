@@ -654,14 +654,37 @@ export default function StockOpnamePage({ transactions = [], spreadsheetId, toke
         return;
       }
 
-      const normKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normKey = (s: string) => s.toLowerCase().replace(/^sisa\s+/i, '').replace(/[^a-z0-9]/g, '');
       const findMatchingHeaderVal = (rowVals: Record<string, number> | undefined, itemName: string): number | null => {
         if (!rowVals) return null;
         const target = normKey(itemName);
         if (!target) return null;
+
+        // 1. Exact match
         for (const [hdr, val] of Object.entries(rowVals)) {
           if (normKey(hdr) === target) return val;
         }
+
+        // 2. Slash-separated master names (e.g. "Kopi Robusta / Blend" -> match "Kopi Robusta" + "Kopi Blend")
+        if (itemName.includes('/')) {
+          const parts = itemName.split('/').map(p => p.trim()).filter(Boolean);
+          const prefixWord = parts[0].split(/\s+/)[0] || '';
+          const altTargets = parts.map((p, idx) =>
+            normKey(idx > 0 && prefixWord && !p.toLowerCase().startsWith(prefixWord.toLowerCase()) ? `${prefixWord} ${p}` : p)
+          );
+          let matchedSum = 0;
+          let matchedAny = false;
+          for (const [hdr, val] of Object.entries(rowVals)) {
+            const nh = normKey(hdr);
+            if (altTargets.some(at => at && (nh === at || nh.includes(at) || at.includes(nh)))) {
+              matchedSum += val;
+              matchedAny = true;
+            }
+          }
+          if (matchedAny) return matchedSum;
+        }
+
+        // 3. Partial substring match
         for (const [hdr, val] of Object.entries(rowVals)) {
           const nh = normKey(hdr);
           if (nh && (nh.includes(target) || target.includes(nh))) return val;

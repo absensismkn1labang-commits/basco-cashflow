@@ -4893,14 +4893,25 @@ export async function fetchFormResponses2StockFromSheet(
     if (!values || values.length < 2) return null;
 
     const rawHeaders = values[0].map((h: any) => String(h || '').trim());
-    let dateIdx = rawHeaders.findIndex(h => /^(tanggal|timestamp|date|waktu)/i.test(h));
+    // Prefer Timestamp (DD/MM/YYYY) over US-formatted Tanggal (M/D/YYYY)
+    let dateIdx = rawHeaders.findIndex(h => /^timestamp$/i.test(h));
+    if (dateIdx < 0) dateIdx = rawHeaders.findIndex(h => /^(tanggal|date|waktu)/i.test(h));
     if (dateIdx < 0) dateIdx = 0;
 
-    const ignoredHeaderRegex = /^(no\.?|timestamp|tanggal|date|waktu|email|nama(\s+petugas|\s+barista)?|pic|petugas|shift|catatan|keterangan|status)$/i;
+    // Check if sheet uses "Sisa <Nama Bahan>" columns (like Basco REPORT Form Responses 2)
+    const hasSisaColumns = rawHeaders.some(h => /^sisa\s+/i.test(h) && !/^sisa\s+uang/i.test(h));
+    const ignoredHeaderRegex = /^(no\.?|timestamp|tanggal|date|waktu|email|nama(\s+petugas|\s+barista)?|pic|petugas|shift|catatan|keterangan|status|omset|pengeluaran|pembayaran|uang\s+modal|dana\s+|upload\s+|nota\s+|laporan\s+|sisa\s+uang)/i;
+
     const ingredientCols: { idx: number; name: string }[] = [];
     rawHeaders.forEach((h, idx) => {
       if (idx === dateIdx || !h || ignoredHeaderRegex.test(h)) return;
-      ingredientCols.push({ idx, name: h });
+      if (hasSisaColumns) {
+        if (!/^sisa\s+/i.test(h)) return;
+        const cleanName = h.replace(/^sisa\s+/i, '').trim();
+        if (cleanName) ingredientCols.push({ idx, name: cleanName });
+      } else {
+        ingredientCols.push({ idx, name: h });
+      }
     });
 
     const parseStockNum = (raw: any): number | null => {
@@ -4913,13 +4924,32 @@ export async function fetchFormResponses2StockFromSheet(
       return isNaN(num) ? null : num;
     };
 
+    const parseFormDate = (rawCell: any): string => {
+      const s = String(rawCell || '').trim().split(' ')[0];
+      if (!s) return '';
+      // Handle DD/MM/YYYY vs M/D/YYYY safely
+      const parts = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+      if (parts) {
+        const p1 = parseInt(parts[1], 10);
+        const p2 = parseInt(parts[2], 10);
+        const y = parts[3];
+        if (p1 > 12 && p2 <= 12) {
+          return `${y}-${String(p2).padStart(2, '0')}-${String(p1).padStart(2, '0')}`;
+        }
+        if (p2 > 12 && p1 <= 12) {
+          return `${y}-${String(p1).padStart(2, '0')}-${String(p2).padStart(2, '0')}`;
+        }
+        // Default DD/MM/YYYY (Indonesian Google Form Timestamp)
+        return `${y}-${String(p2).padStart(2, '0')}-${String(p1).padStart(2, '0')}`;
+      }
+      return normalizeDateString(s);
+    };
+
     const rows: DailyRemainingStockRow[] = [];
     for (let i = 1; i < values.length; i++) {
       const r = values[i];
       if (!r || r.length === 0) continue;
-      const rawDate = String(r[dateIdx] || '').trim().split(' ')[0];
-      if (!rawDate) continue;
-      const normDate = normalizeDateString(rawDate);
+      const normDate = parseFormDate(r[dateIdx]);
       if (!normDate || !/^\d{4}-\d{2}-\d{2}$/.test(normDate)) continue;
 
       const rowVals: Record<string, number> = {};
