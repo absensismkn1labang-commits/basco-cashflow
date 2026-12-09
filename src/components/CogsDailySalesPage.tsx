@@ -566,6 +566,7 @@ export default function CogsDailySalesPage({
   const [cogsCategoryFilter, setCogsCategoryFilter] = useState<'ALL' | 'Minuman' | 'Makanan' | 'Snack'>('ALL');
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<'ALL' | 'Minuman' | 'Makanan' | 'Snack'>('ALL');
   const [catalogSearchQuery, setCatalogSearchQuery] = useState<string>('');
+  const [matrixSearchQuery, setMatrixSearchQuery] = useState<string>('');
 
   // Catalog Sorting State ('margin_pct_desc' | 'margin_pct_asc' | 'margin_desc' | 'margin_asc' | 'harga_desc' | 'harga_asc' | 'hpp_desc' | 'hpp_asc' | 'nama_asc' | 'nama_desc')
   type CatalogSortOption =
@@ -8825,6 +8826,40 @@ export default function CogsDailySalesPage({
 
             {!isMinMatrix && (
               <>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={matrixSearchQuery}
+                  onChange={(e) => setMatrixSearchQuery(e.target.value)}
+                  placeholder="Cari nama menu, kategori, atau bahan baku..."
+                  className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-amber-500"
+                />
+                {matrixSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setMatrixSearchQuery('')}
+                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    title="Hapus pencarian"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <span className="text-[11px] font-bold text-slate-500">
+                Menampilkan {cogsFilteredMenuItems.filter(m => {
+                  if (!matrixSearchQuery.trim()) return true;
+                  const q = matrixSearchQuery.trim().toLowerCase();
+                  const ingMatch = (m.recipe || []).some(r => {
+                    const ing = findIngredientHelper(ingredients, r.ingredientId);
+                    return ing?.namaBahan?.toLowerCase().includes(q);
+                  });
+                  return m.nama.toLowerCase().includes(q) || m.kategori.toLowerCase().includes(q) || ingMatch;
+                }).length} menu
+              </span>
+            </div>
+
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
@@ -8839,7 +8874,17 @@ export default function CogsDailySalesPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
-                  {cogsFilteredMenuItems.map(m => {
+                  {cogsFilteredMenuItems
+                    .filter(m => {
+                      if (!matrixSearchQuery.trim()) return true;
+                      const q = matrixSearchQuery.trim().toLowerCase();
+                      const ingMatch = (m.recipe || []).some(r => {
+                        const ing = findIngredientHelper(ingredients, r.ingredientId);
+                        return ing?.namaBahan?.toLowerCase().includes(q);
+                      });
+                      return m.nama.toLowerCase().includes(q) || m.kategori.toLowerCase().includes(q) || ingMatch;
+                    })
+                    .map(m => {
                     const calcHpp = calculateMenuItemHppFromRecipe(m, ingredients);
                     const marginVal = m.hargaJual - calcHpp;
                     const marginPct = m.hargaJual > 0 ? (marginVal / m.hargaJual) * 100 : 0;
