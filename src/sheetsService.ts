@@ -4689,11 +4689,11 @@ export async function fetchSnackFoodFromSheet(
 
     if (!accessToken || accessToken.endsWith('-local-token')) return null;
 
-    const masterRes = await fetchSheetRowsWithFallback(spreadsheetId, SNACK_FOOD_MASTER_TAB, 'A1:L500', accessToken);
+    const masterRows = await fetchSheetRowsWithFallback(spreadsheetId, SNACK_FOOD_MASTER_TAB, `'${SNACK_FOOD_MASTER_TAB}'!A1:L500`, accessToken);
     const items: SnackFoodItem[] = [];
-    if (masterRes?.values && masterRes.values.length > 1) {
-      for (let i = 1; i < masterRes.values.length; i++) {
-        const r = masterRes.values[i];
+    if (masterRows && masterRows.length > 1) {
+      for (let i = 1; i < masterRows.length; i++) {
+        const r = masterRows[i];
         if (!r || !r[1]) continue;
         items.push({
           id: (r[0] || `sf-${i}`).trim(),
@@ -4713,11 +4713,11 @@ export async function fetchSnackFoodFromSheet(
       }
     }
 
-    const logRes = await fetchSheetRowsWithFallback(spreadsheetId, SNACK_FOOD_LOG_TAB, 'A1:J1000', accessToken);
+    const logRows = await fetchSheetRowsWithFallback(spreadsheetId, SNACK_FOOD_LOG_TAB, `'${SNACK_FOOD_LOG_TAB}'!A1:J1000`, accessToken);
     const logs: SnackFoodLog[] = [];
-    if (logRes?.values && logRes.values.length > 1) {
-      for (let i = 1; i < logRes.values.length; i++) {
-        const r = logRes.values[i];
+    if (logRows && logRows.length > 1) {
+      for (let i = 1; i < logRows.length; i++) {
+        const r = logRows[i];
         if (!r || !r[3]) continue;
         logs.push({
           id: (r[0] || `sf-log-${i}`).trim(),
@@ -4882,8 +4882,12 @@ export async function fetchFormResponses2StockFromSheet(
   }
 
   try {
-    const res = await fetchSheetRowsWithFallback(spreadsheetId, detectedTab, 'A1:AZ2000', effectiveToken || '');
-    const values = res?.values;
+    const values = await fetchSheetRowsWithFallback(
+      spreadsheetId,
+      detectedTab,
+      `'${detectedTab}'!A1:AZ2000`,
+      effectiveToken || ''
+    );
     if (!values || values.length < 2) return null;
 
     const rawHeaders = values[0].map((h: any) => String(h || '').trim());

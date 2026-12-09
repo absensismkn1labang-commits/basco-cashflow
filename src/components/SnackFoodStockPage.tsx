@@ -280,7 +280,7 @@ export default function SnackFoodStockPage({
       incomingBatches.forEach((batch: any) => {
         const bId = String(batch?.id || '').trim();
         const bName = String(batch?.namaBahan || '').trim();
-        const bQty = Number(batch?.jumlah) || 0;
+        const bQty = Number(batch?.berat ?? batch?.jumlah ?? 0);
         if (!bId || !bName || bQty <= 0 || syncedIncomingSet.has(bId)) return;
 
         const matchedIdx = updatedItems.findIndex(it => {
@@ -311,7 +311,7 @@ export default function SnackFoodStockPage({
           itemId: item.id,
           namaItem: item.namaItem,
           qtyPorsi: addedPorsi,
-          nilaiModalRp: Number(batch?.hargaBeli) || Math.round(addedPorsi * item.hppPerPorsi),
+          nilaiModalRp: Number(batch?.harga ?? batch?.hargaBeli) || Math.round(addedPorsi * item.hppPerPorsi),
           catatan: `Auto-masuk dari Barang Masuk (${bName}: ${bQty} ${batch?.satuan || item.satuanMasuk})`,
           pic: 'Barang Masuk'
         });

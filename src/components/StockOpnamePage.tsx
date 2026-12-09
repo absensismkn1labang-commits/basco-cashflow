@@ -690,13 +690,27 @@ export default function StockOpnamePage({ transactions = [], spreadsheetId, toke
           const akhirVal = findMatchingHeaderVal(akhirRow?.values, item.namaBahan);
 
           const itemNorm = normKey(item.namaBahan);
+          const itemUnit = (item.satuan || '').trim().toLowerCase();
           const masukSum = monthBatches
             .filter(b => {
               if (b.ingredientId && b.ingredientId === item.id) return true;
               const bn = normKey(String(b.namaBahan || ''));
               return bn && (bn === itemNorm || bn.includes(itemNorm) || itemNorm.includes(bn));
             })
-            .reduce((sum, b) => sum + (Number(b.jumlah) || 0), 0);
+            .reduce((sum, b) => {
+              let qty = Number(b.berat ?? b.jumlah ?? 0);
+              const bUnit = String(b.satuan || '').trim().toLowerCase();
+              if ((bUnit === 'kg' || bUnit === 'kilogram') && (itemUnit === 'gram' || itemUnit === 'gr' || itemUnit === 'g')) {
+                qty *= 1000;
+              } else if ((bUnit === 'gram' || bUnit === 'gr' || bUnit === 'g') && (itemUnit === 'kg' || itemUnit === 'kilogram')) {
+                qty /= 1000;
+              } else if ((bUnit === 'liter' || bUnit === 'l') && itemUnit === 'ml') {
+                qty *= 1000;
+              } else if (bUnit === 'ml' && (itemUnit === 'liter' || itemUnit === 'l')) {
+                qty /= 1000;
+              }
+              return sum + qty;
+            }, 0);
 
           if (awalVal !== null) matchedAwalCount += 1;
           if (akhirVal !== null) matchedAkhirCount += 1;
