@@ -1957,7 +1957,8 @@ export async function saveIncomingBatchesToSheet(
     ];
 
     // Write rows FIRST before clearing any trailing rows so data is never wiped if write fails
-    const writeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'Barang Masuk & Pembelian'!A1:N${rows.length}?valueInputOption=USER_ENTERED`;
+    const writeRange = encodeURIComponent(`'Barang Masuk & Pembelian'!A1:N${rows.length}`);
+    const writeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${writeRange}?valueInputOption=USER_ENTERED`;
     const writeResp = await fetch(writeUrl, {
       method: 'PUT',
       headers: {
@@ -1985,7 +1986,8 @@ export async function saveIncomingBatchesToSheet(
     }
 
     if (rows.length < 3000) {
-      const clearTrailingUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'Barang Masuk & Pembelian'!A${rows.length + 1}:N3000:clear`;
+      const clearRange = encodeURIComponent(`'Barang Masuk & Pembelian'!A${rows.length + 1}:N3000`);
+      const clearTrailingUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${clearRange}:clear`;
       await fetch(clearTrailingUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${effectiveToken}` },
