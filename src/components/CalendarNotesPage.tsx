@@ -1207,12 +1207,12 @@ export default function CalendarNotesPage({
       {h1Alerts.length > 0 && isAlertBannerOpen && (
         <div className="bg-linear-to-r from-amber-500/10 via-rose-500/10 to-amber-500/10 border-2 border-amber-400/80 rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start space-x-3 min-w-0">
+            <div className="flex items-start space-x-3 min-w-0 flex-1 w-full">
               <div className="p-2.5 bg-rose-500 text-white rounded-xl shadow-md shrink-0 mt-0.5">
                 <BellRing className="h-5 w-5 animate-bounce" />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center space-x-2">
+              <div className="min-w-0 flex-1 w-full">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm sm:text-base font-black text-slate-900">
                     Pengingat Kegiatan Segera (H-1 & Hari H)
                   </h3>
@@ -1225,7 +1225,7 @@ export default function CalendarNotesPage({
                 </p>
 
                 {/* List of alert items */}
-                <div className="mt-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                <div className="mt-3 w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                   {h1Alerts.map(alert => {
                     const act = alert.activity;
                     const catStyle = CATEGORY_COLORS[act.kategori] || CATEGORY_COLORS['Lain-lain'];
