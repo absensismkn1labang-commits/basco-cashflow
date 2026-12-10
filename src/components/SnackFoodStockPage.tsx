@@ -955,14 +955,15 @@ export default function SnackFoodStockPage({
       </div>
 
       {/* Sub-Tabs & Filters */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+        {/* Row 1: Tabs & Period */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('stock')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTab === 'stock' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                activeTab === 'stock' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
               <Package className="h-3.5 w-3.5" />
@@ -972,117 +973,118 @@ export default function SnackFoodStockPage({
               type="button"
               onClick={() => setActiveTab('logs')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTab === 'logs' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                activeTab === 'logs' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
               <History className="h-3.5 w-3.5" />
-              <span>Riwayat Mutasi &amp; Loss ({storeState.logs.length})</span>
+              <span>Riwayat ({storeState.logs.length})</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Period Selector: Bulanan / Tahunan / Semua */}
-            <div className="flex items-center gap-1 bg-amber-50/80 border border-amber-200 rounded-xl p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setPeriodMode('monthly')}
-                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
-                  periodMode === 'monthly' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
-                }`}
-              >
-                Bulanan
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriodMode('yearly')}
-                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
-                  periodMode === 'yearly' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
-                }`}
-              >
-                Tahunan
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriodMode('all')}
-                className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
-                  periodMode === 'all' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
-                }`}
-              >
-                Semua
-              </button>
-              {periodMode === 'monthly' && (
-                <select
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(e.target.value)}
-                  className="ml-1 px-2 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs"
-                >
-                  {availableMonths.map(ym => (
-                    <option key={ym} value={ym}>{formatMonthOpt(ym)}</option>
-                  ))}
-                </select>
-              )}
-              {periodMode === 'yearly' && (
-                <select
-                  value={selectedYear}
-                  onChange={e => setSelectedYear(e.target.value)}
-                  className="ml-1 px-2 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs"
-                >
-                  {availableYears.map(yr => (
-                    <option key={yr} value={yr}>Tahun {yr}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Cari snack / food..."
-                className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none focus:border-amber-500 w-44"
-              />
-            </div>
-
-            {activeTab === 'stock' ? (
-              <>
-                <select
-                  value={filterCategory}
-                  onChange={e => setFilterCategory(e.target.value)}
-                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
-                >
-                  <option value="ALL">Semua Kategori</option>
-                  <option value="Snack">Snack</option>
-                  <option value="Food">Food</option>
-                  <option value="Pastry">Pastry</option>
-                  <option value="Titipan">Titipan</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setFilterOnlyAlert(!filterOnlyAlert)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    filterOnlyAlert ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  ⚠ Bermasalah / Menipis
-                </button>
-              </>
-            ) : (
+          {/* Period Selector: Bulanan / Tahunan / Semua */}
+          <div className="flex flex-wrap items-center gap-1 bg-amber-50/70 border border-amber-200/80 rounded-xl p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setPeriodMode('monthly')}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
+                periodMode === 'monthly' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              Bulanan
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('yearly')}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
+                periodMode === 'yearly' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              Tahunan
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('all')}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
+                periodMode === 'all' ? 'bg-amber-500 text-slate-950' : 'text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              Semua
+            </button>
+            {periodMode === 'monthly' && (
               <select
-                value={logTypeFilter}
-                onChange={e => setLogTypeFilter(e.target.value)}
-                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+                value={selectedMonth}
+                onChange={e => setSelectedMonth(e.target.value)}
+                className="ml-1 px-2 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs"
               >
-                <option value="ALL">Semua Jenis Mutasi</option>
-                <option value="MASUK">Barang Masuk</option>
-                <option value="TERJUAL">Terjual Kasir</option>
-                <option value="RUSAK_BASI">Rusak / Basi</option>
-                <option value="JATAH_STAF">Jatah Staf</option>
-                <option value="OPNAME">Cek Fisik (Opname)</option>
+                {availableMonths.map(ym => (
+                  <option key={ym} value={ym}>{formatMonthOpt(ym)}</option>
+                ))}
+              </select>
+            )}
+            {periodMode === 'yearly' && (
+              <select
+                value={selectedYear}
+                onChange={e => setSelectedYear(e.target.value)}
+                className="ml-1 px-2 py-1 bg-white border border-amber-300 rounded-lg font-bold text-slate-800 text-xs"
+              >
+                {availableYears.map(yr => (
+                  <option key={yr} value={yr}>Tahun {yr}</option>
+                ))}
               </select>
             )}
           </div>
+        </div>
+
+        {/* Row 2: Search & Filter */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Cari nama snack / food..."
+              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          {activeTab === 'stock' ? (
+            <>
+              <select
+                value={filterCategory}
+                onChange={e => setFilterCategory(e.target.value)}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+              >
+                <option value="ALL">Semua Kategori</option>
+                <option value="Snack">Snack</option>
+                <option value="Food">Food</option>
+                <option value="Pastry">Pastry</option>
+                <option value="Titipan">Titipan</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setFilterOnlyAlert(!filterOnlyAlert)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  filterOnlyAlert ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                ⚠ Hanya Menipis
+              </button>
+            </>
+          ) : (
+            <select
+              value={logTypeFilter}
+              onChange={e => setLogTypeFilter(e.target.value)}
+              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+            >
+              <option value="ALL">Semua Jenis Mutasi</option>
+              <option value="MASUK">Barang Masuk</option>
+              <option value="TERJUAL">Terjual Kasir</option>
+              <option value="RUSAK_BASI">Rusak / Basi</option>
+              <option value="JATAH_STAF">Jatah Staf</option>
+              <option value="OPNAME">Cek Fisik (Opname)</option>
+            </select>
+          )}
         </div>
 
         {/* TAB 1: STOCK FREEZER LIST */}
@@ -1099,6 +1101,7 @@ export default function SnackFoodStockPage({
                   const isLow = it.stokSistemPorsi <= it.minStokPorsi;
                   const expStatus = getExpiryStatus(it.expiredTerdekat);
                   const packEstimate = it.konversiPorsi > 1 ? (it.stokSistemPorsi / it.konversiPorsi).toFixed(1) : null;
+                  const showLinked = it.linkedMenuName && it.linkedMenuName.trim().toLowerCase() !== it.namaItem.trim().toLowerCase();
                   return (
                     <div
                       key={it.id}
@@ -1114,11 +1117,10 @@ export default function SnackFoodStockPage({
                               {it.kategori}
                             </span>
                           </div>
-                          {it.linkedMenuName && (
-                            <div className="text-[10px] text-sky-700 font-semibold mt-0.5">
-                              Kasir: {it.linkedMenuName}
-                            </div>
-                          )}
+                          <div className="text-[10.5px] text-slate-500 mt-0.5">
+                            1 {it.satuanMasuk} = {it.konversiPorsi} porsi
+                            {showLinked && <span className="text-sky-700 font-semibold"> • Kasir: {it.linkedMenuName}</span>}
+                          </div>
                         </div>
                         <div className="text-right">
                           <div className={`text-base font-black ${isLow ? 'text-rose-700' : 'text-slate-900'}`}>
@@ -1132,31 +1134,35 @@ export default function SnackFoodStockPage({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                          Masuk: +{itemTotalsMap[it.id]?.masuk || 0}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                          Masuk +{itemTotalsMap[it.id]?.masuk || 0}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 font-bold border border-sky-200">
-                          Terjual: -{itemTotalsMap[it.id]?.terjual || 0}
+                        <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 font-bold border border-sky-200">
+                          Terjual -{itemTotalsMap[it.id]?.terjual || 0}
                         </span>
                         {isLow && (
                           <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">
-                            Stok Menipis (Min {it.minStokPorsi})
+                            Menipis
                           </span>
                         )}
                         {expStatus === 'expired' && (
                           <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">
-                            Expired ({it.expiredTerdekat})
+                            Exp: {it.expiredTerdekat}
                           </span>
                         )}
                         {expStatus === 'soon' && (
                           <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
-                            Exp Dekat: {it.expiredTerdekat}
+                            Exp: {it.expiredTerdekat}
                           </span>
                         )}
-                        {it.selisihTerakhir !== undefined && it.selisihTerakhir !== 0 && (
-                          <span className={`px-2 py-0.5 rounded-full font-bold ${it.selisihTerakhir < 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                            Selisih Opname: {it.selisihTerakhir > 0 ? `+${it.selisihTerakhir}` : it.selisihTerakhir}
+                        {it.stokFisikTerakhir !== undefined && (
+                          <span className={`px-2 py-0.5 rounded-full font-bold ${
+                            (it.selisihTerakhir || 0) < 0
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}>
+                            Fisik {it.stokFisikTerakhir} ({(it.selisihTerakhir || 0) === 0 ? 'Cocok' : (it.selisihTerakhir || 0) > 0 ? `+${it.selisihTerakhir}` : it.selisihTerakhir})
                           </span>
                         )}
                       </div>
@@ -1171,17 +1177,17 @@ export default function SnackFoodStockPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => openActionModal('LOSS', it)}
-                          className="py-1.5 px-2 bg-rose-50 text-rose-800 border border-rose-200 rounded-xl text-[11px] font-bold text-center cursor-pointer"
-                        >
-                          ⚠ Loss
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => openActionModal('OPNAME', it)}
                           className="py-1.5 px-2 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-xl text-[11px] font-bold text-center cursor-pointer"
                         >
                           ✓ Cek Fisik
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openActionModal('LOSS', it)}
+                          className="py-1.5 px-2 bg-rose-50 text-rose-800 border border-rose-200 rounded-xl text-[11px] font-bold text-center cursor-pointer"
+                        >
+                          ⚠ Loss
                         </button>
                       </div>
                     </div>
@@ -1189,24 +1195,21 @@ export default function SnackFoodStockPage({
                 })}
               </div>
 
-              {/* Desktop Table View */}
+              {/* Desktop Table View — Simplified 5 Columns */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/80 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                      <th className="py-2.5 px-3">Item Snack / Food</th>
+                      <th className="py-2.5 px-3">Nama Item</th>
                       <th className="py-2.5 px-3 text-center">
-                        Masuk / Terjual
-                        <span className="block text-[9px] font-bold text-amber-700 normal-case">
+                        Masuk &amp; Terjual
+                        <span className="block text-[9.5px] font-bold text-amber-700 normal-case">
                           {periodMode === 'monthly' ? formatMonthOpt(selectedMonth) : periodMode === 'yearly' ? `Tahun ${selectedYear}` : 'Semua Waktu'}
                         </span>
                       </th>
-                      <th className="py-2.5 px-3">Stok Freezer (Sistem)</th>
-                      <th className="py-2.5 px-3 text-center">Fisik Terakhir</th>
-                      <th className="py-2.5 px-3 text-center">Selisih (Loss)</th>
-                      <th className="py-2.5 px-3">Expired Terdekat</th>
-                      <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3 text-right">Aksi Cepat</th>
+                      <th className="py-2.5 px-3">Stok Freezer</th>
+                      <th className="py-2.5 px-3 text-center">Cek Fisik Terakhir</th>
+                      <th className="py-2.5 px-3 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1214,94 +1217,133 @@ export default function SnackFoodStockPage({
                       const isLow = it.stokSistemPorsi <= it.minStokPorsi;
                       const expStatus = getExpiryStatus(it.expiredTerdekat);
                       const packEstimate = it.konversiPorsi > 1 ? (it.stokSistemPorsi / it.konversiPorsi).toFixed(1) : null;
+                      const showLinked = it.linkedMenuName && it.linkedMenuName.trim().toLowerCase() !== it.namaItem.trim().toLowerCase();
+                      const masukCount = itemTotalsMap[it.id]?.masuk || 0;
+                      const terjualCount = itemTotalsMap[it.id]?.terjual || 0;
+                      const selisih = it.selisihTerakhir ?? 0;
+
                       return (
                         <tr key={it.id} className="hover:bg-slate-50/70 transition">
+                          {/* 1. Nama Item */}
                           <td className="py-3 px-3">
-                            <div className="font-bold text-slate-900 text-sm">{it.namaItem}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-slate-500">
-                              <span className="px-1.5 py-0.2 bg-slate-100 rounded font-semibold text-slate-700">{it.kategori}</span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-slate-900 text-sm">{it.namaItem}</span>
+                              <span className="px-1.5 py-0.5 bg-slate-100 rounded text-[10px] font-semibold text-slate-600">
+                                {it.kategori}
+                              </span>
+                              {it.expiredTerdekat && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    expStatus === 'expired'
+                                      ? 'bg-rose-600 text-white'
+                                      : expStatus === 'soon'
+                                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                  title="Tanggal Expired Terdekat"
+                                >
+                                  Exp {it.expiredTerdekat}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
                               <span>1 {it.satuanMasuk} = {it.konversiPorsi} porsi</span>
-                              {it.linkedMenuName && <span className="text-sky-700 font-semibold">• Kasir: {it.linkedMenuName}</span>}
+                              {showLinked && (
+                                <span className="text-sky-700 font-semibold">• Kasir: {it.linkedMenuName}</span>
+                              )}
                             </div>
                           </td>
+
+                          {/* 2. Masuk & Terjual */}
                           <td className="py-3 px-3 text-center whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold">
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200" title="Total Barang Masuk">
-                                +{itemTotalsMap[it.id]?.masuk || 0}
+                            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-mono font-bold">
+                                Masuk +{masukCount}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200" title="Total Terjual Kasir">
-                                -{itemTotalsMap[it.id]?.terjual || 0}
+                              <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200/80 font-mono font-bold">
+                                Jual -{terjualCount}
                               </span>
                             </div>
                           </td>
-                          <td className="py-3 px-3">
-                            <div className={`font-black text-sm ${isLow ? 'text-rose-700' : 'text-slate-900'}`}>
-                              {it.stokSistemPorsi} Porsi
+
+                          {/* 3. Stok Freezer + Status */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <span className={`font-black text-sm ${isLow ? 'text-rose-700' : 'text-slate-900'}`}>
+                                {it.stokSistemPorsi} Porsi
+                              </span>
+                              {isLow ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                  Menipis
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  Aman
+                                </span>
+                              )}
                             </div>
                             {packEstimate && (
-                              <div className="text-[10.5px] text-slate-500 font-mono">≈ {packEstimate} {it.satuanMasuk}</div>
+                              <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">
+                                ≈ {packEstimate} {it.satuanMasuk}
+                              </div>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
-                            {it.stokFisikTerakhir !== undefined ? `${it.stokFisikTerakhir} porsi` : '-'}
-                          </td>
-                          <td className="py-3 px-3 text-center font-mono font-black">
-                            {it.selisihTerakhir !== undefined ? (
-                              <span className={it.selisihTerakhir < 0 ? 'text-rose-600' : it.selisihTerakhir > 0 ? 'text-emerald-600' : 'text-slate-400'}>
-                                {it.selisihTerakhir > 0 ? `+${it.selisihTerakhir}` : it.selisihTerakhir}
-                              </span>
+
+                          {/* 4. Cek Fisik Terakhir + Selisih */}
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
+                            {it.stokFisikTerakhir !== undefined ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className="font-mono font-bold text-slate-700 text-xs">
+                                  {it.stokFisikTerakhir} porsi
+                                </span>
+                                {selisih === 0 ? (
+                                  <span className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                    Cocok
+                                  </span>
+                                ) : selisih < 0 ? (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold"
+                                    title="Selisih = Fisik dikurangi Stok Sistem saat cek fisik terakhir"
+                                  >
+                                    Selisih {selisih}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold"
+                                    title="Selisih = Fisik dikurangi Stok Sistem saat cek fisik terakhir"
+                                  >
+                                    Lebih +{selisih}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
-                              <span className="text-slate-300">-</span>
+                              <span className="text-[11px] text-slate-400">Belum dicek</span>
                             )}
                           </td>
-                          <td className="py-3 px-3">
-                            {it.expiredTerdekat ? (
-                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                                expStatus === 'expired'
-                                  ? 'bg-rose-600 text-white'
-                                  : expStatus === 'soon'
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                  : 'bg-slate-100 text-slate-700'
-                              }`}>
-                                {it.expiredTerdekat}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">-</span>
-                            )}
-                          </td>
-                          <td className="py-3 px-3">
-                            {isLow ? (
-                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10.5px] font-bold">
-                                Stok Menipis
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
-                                Aman
-                              </span>
-                            )}
-                          </td>
+
+                          {/* 5. Aksi */}
                           <td className="py-3 px-3 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => openActionModal('MASUK', it)}
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer transition"
                               >
                                 + Masuk
                               </button>
                               <button
                                 type="button"
-                                onClick={() => openActionModal('LOSS', it)}
-                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                                onClick={() => openActionModal('OPNAME', it)}
+                                className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer transition"
                               >
-                                ⚠ Loss
+                                ✓ Cek Fisik
                               </button>
                               <button
                                 type="button"
-                                onClick={() => openActionModal('OPNAME', it)}
-                                className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                                onClick={() => openActionModal('LOSS', it)}
+                                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-[11px] font-bold cursor-pointer transition"
                               >
-                                ✓ Cek Fisik
+                                Loss
                               </button>
                               <button
                                 type="button"
