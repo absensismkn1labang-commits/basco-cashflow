@@ -129,7 +129,14 @@ export default function BaristaSchedulePage({
   const [baristas, setBaristas] = useState<Barista[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.BARISTAS);
-      return saved ? JSON.parse(saved) : DEFAULT_BARISTAS;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const clean = parsed.filter((b: any) => b && typeof b === 'object' && b.id && b.name);
+          if (clean.length > 0) return clean;
+        }
+      }
+      return DEFAULT_BARISTAS;
     } catch {
       return DEFAULT_BARISTAS;
     }
@@ -139,7 +146,14 @@ export default function BaristaSchedulePage({
   const [shifts, setShifts] = useState<ShiftMaster[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.SHIFTS);
-      return saved ? JSON.parse(saved) : DEFAULT_SHIFTS;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const clean = parsed.filter((s: any) => s && typeof s === 'object' && s.id && s.name);
+          if (clean.length > 0) return clean;
+        }
+      }
+      return DEFAULT_SHIFTS;
     } catch {
       return DEFAULT_SHIFTS;
     }
@@ -180,6 +194,8 @@ export default function BaristaSchedulePage({
   latestBaristasRef.current = baristas;
   const latestShiftsRef = useRef(shifts);
   latestShiftsRef.current = shifts;
+  const latestRoleStandardsRef = useRef<RoleSalaryStandard[]>(DEFAULT_ROLE_SALARIES);
+  const latestPayrollAdjustmentsRef = useRef<Record<string, SalaryAdjustment>>({});
 
   // Auto-sync debounced trigger for changes (works even without Google OAuth token)
   const triggerCloudSync = useCallback((
@@ -260,8 +276,8 @@ export default function BaristaSchedulePage({
             latestShiftsRef.current,
             token || ''
           ),
-          saveCloudSlot('barista_role_salaries', { items: roleStandards, updatedAt: localUpdatedAt }),
-          saveCloudSlot('barista_payroll_adjustments', { items: payrollAdjustments, updatedAt: localUpdatedAt })
+          saveCloudSlot('barista_role_salaries', { items: latestRoleStandardsRef.current, updatedAt: localUpdatedAt }),
+          saveCloudSlot('barista_payroll_adjustments', { items: latestPayrollAdjustmentsRef.current, updatedAt: localUpdatedAt })
         ]);
         setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
         return;
@@ -554,20 +570,30 @@ export default function BaristaSchedulePage({
   const [roleStandards, setRoleStandards] = useState<RoleSalaryStandard[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.ROLE_SALARIES);
-      return saved ? JSON.parse(saved) : DEFAULT_ROLE_SALARIES;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+      return DEFAULT_ROLE_SALARIES;
     } catch {
       return DEFAULT_ROLE_SALARIES;
     }
   });
+  latestRoleStandardsRef.current = roleStandards;
 
   const [payrollAdjustments, setPayrollAdjustments] = useState<Record<string, SalaryAdjustment>>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.PAYROLL_ADJUSTMENTS);
-      return saved ? JSON.parse(saved) : {};
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+      return {};
     } catch {
       return {};
     }
   });
+  latestPayrollAdjustmentsRef.current = payrollAdjustments;
 
   const [isRoleSalaryModalOpen, setIsRoleSalaryModalOpen] = useState(false);
   const [selectedPayslip, setSelectedPayslip] = useState<PayslipData | null>(null);
@@ -912,9 +938,11 @@ export default function BaristaSchedulePage({
 
   // Filtered Baristas
   const filteredBaristas = baristas.filter(b => {
-    const matchesSearch = b.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          (b.nickname && b.nickname.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                          b.role.toLowerCase().includes(searchQuery.toLowerCase());
+    if (!b) return false;
+    const q = (searchQuery || '').toLowerCase();
+    const matchesSearch = (b.name || '').toLowerCase().includes(q) || 
+                          (b.nickname && b.nickname.toLowerCase().includes(q)) ||
+                          (b.role || '').toLowerCase().includes(q);
     const matchesRole = roleFilter === 'all' || b.role === roleFilter;
     return matchesSearch && matchesRole;
   });
@@ -2443,7 +2471,7 @@ export default function BaristaSchedulePage({
                         <td className="py-3 px-4 sticky left-0 bg-white group-hover:bg-slate-50 border-r border-slate-200 z-10 shadow-xs">
                           <div className="flex items-center space-x-2.5">
                             <div className={`w-8 h-8 rounded-xl ${bTheme.bg} text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs`}>
-                              {barista.nickname ? barista.nickname.charAt(0).toUpperCase() : barista.name.charAt(0).toUpperCase()}
+                              {(barista.nickname || barista.name || '?').charAt(0).toUpperCase()}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center space-x-1.5">

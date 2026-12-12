@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { User } from "firebase/auth";
 import {
   TrendingUp,
@@ -63,24 +63,25 @@ import { saveTransactionsToMySql, syncAllToMySql } from "./utils/mysqlSync";
 
 // Components
 import Sidebar, { TabType } from "./components/Sidebar";
-const Dashboard = lazy(() => import("./components/Dashboard"));
-const TransactionForm = lazy(() => import("./components/TransactionForm"));
-const CategoryManager = lazy(() => import("./components/CategoryManager"));
-const CategoryExpenses = lazy(() => import("./components/CategoryExpenses"));
-const AiChat = lazy(() => import("./components/AiChat"));
-const FixedCostSimulator = lazy(() => import("./components/FixedCostSimulator"));
-const CogsDailySalesPage = lazy(() => import("./components/CogsDailySalesPage"));
-const StockOpnamePage = lazy(() => import("./components/StockOpnamePage"));
-const SnackFoodStockPage = lazy(() => import("./components/SnackFoodStockPage"));
-const BaristaSchedulePage = lazy(() => import("./components/BaristaSchedulePage"));
-const JatahAbsensiReportPage = lazy(() => import("./components/JatahAbsensiReportPage"));
-const CalendarNotesPage = lazy(() => import("./components/CalendarNotesPage"));
-const DebtTrackerPage = lazy(() => import("./components/DebtTrackerPage"));
-const ShoppingReportPage = lazy(() => import("./components/ShoppingReportPage"));
-const BackupRestoreModal = lazy(() => import("./components/BackupRestoreModal"));
-const EmployeeTaskPage = lazy(() => import("./components/EmployeeTaskPage"));
-const UsageHistoryPage = lazy(() => import("./components/UsageHistoryPage"));
-const BascoAiRobotDailyReport = lazy(() => import("./components/BascoAiRobotDailyReport"));
+import { ErrorBoundary, lazyWithRetry } from "./components/ErrorBoundary";
+const Dashboard = lazyWithRetry(() => import("./components/Dashboard"));
+const TransactionForm = lazyWithRetry(() => import("./components/TransactionForm"));
+const CategoryManager = lazyWithRetry(() => import("./components/CategoryManager"));
+const CategoryExpenses = lazyWithRetry(() => import("./components/CategoryExpenses"));
+const AiChat = lazyWithRetry(() => import("./components/AiChat"));
+const FixedCostSimulator = lazyWithRetry(() => import("./components/FixedCostSimulator"));
+const CogsDailySalesPage = lazyWithRetry(() => import("./components/CogsDailySalesPage"));
+const StockOpnamePage = lazyWithRetry(() => import("./components/StockOpnamePage"));
+const SnackFoodStockPage = lazyWithRetry(() => import("./components/SnackFoodStockPage"));
+const BaristaSchedulePage = lazyWithRetry(() => import("./components/BaristaSchedulePage"));
+const JatahAbsensiReportPage = lazyWithRetry(() => import("./components/JatahAbsensiReportPage"));
+const CalendarNotesPage = lazyWithRetry(() => import("./components/CalendarNotesPage"));
+const DebtTrackerPage = lazyWithRetry(() => import("./components/DebtTrackerPage"));
+const ShoppingReportPage = lazyWithRetry(() => import("./components/ShoppingReportPage"));
+const BackupRestoreModal = lazyWithRetry(() => import("./components/BackupRestoreModal"));
+const EmployeeTaskPage = lazyWithRetry(() => import("./components/EmployeeTaskPage"));
+const UsageHistoryPage = lazyWithRetry(() => import("./components/UsageHistoryPage"));
+const BascoAiRobotDailyReport = lazyWithRetry(() => import("./components/BascoAiRobotDailyReport"));
 import { logAppActivity } from "./utils/activityLogger";
 import {
   KeyRound,
@@ -2706,9 +2707,13 @@ export default function App() {
               </p>
             </div>
           ) : (
-            <Suspense
-              fallback={
-                <div className="h-[340px] flex flex-col items-center justify-center space-y-2.5">
+            <ErrorBoundary
+              resetKey={activeTab}
+              onResetToHome={() => setActiveTab("dashboard")}
+            >
+              <Suspense
+                fallback={
+                  <div className="h-[340px] flex flex-col items-center justify-center space-y-2.5">
                   <RefreshCw className="h-7 w-7 text-amber-600 animate-spin" />
                   <p className="text-xs font-semibold text-slate-500">
                     Memuat halaman...
@@ -2862,7 +2867,8 @@ export default function App() {
               onSwitchRole={handleSwitchRole}
             />
               )}
-            </Suspense>
+              </Suspense>
+            </ErrorBoundary>
           )}
         </main>
 

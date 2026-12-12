@@ -1,4 +1,4 @@
-const CACHE_NAME = 'basco-cashflow-offline-v2';
+const CACHE_NAME = 'basco-cashflow-offline-v3';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/basco-logo.png'];
 
 self.addEventListener('install', (event) => {
@@ -51,7 +51,10 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached;
       return fetch(req)
         .then((res) => {
-          if (res && res.ok && res.type === 'basic') {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          const isJsOrCss = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
+          const isHtmlFallback = isJsOrCss && ct.includes('text/html');
+          if (res && res.ok && res.type === 'basic' && !isHtmlFallback) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
