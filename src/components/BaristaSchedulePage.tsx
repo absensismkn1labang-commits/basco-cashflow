@@ -102,6 +102,28 @@ interface BaristaSchedulePageProps {
   token?: string | null;
 }
 
+// Safe localStorage writer that never crashes the UI on QuotaExceededError
+function safeSetLocalStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch (err) {
+    // Try freeing non-essential log/cache bloat once and retry
+    try {
+      const bloatKeys = [
+        'aruskas_activity_logs',
+        'aruskas_usage_history',
+        'aruskas_ai_chat_history'
+      ];
+      bloatKeys.forEach(bk => {
+        if (bk !== key) localStorage.removeItem(bk);
+      });
+      localStorage.setItem(key, value);
+    } catch {
+      console.warn(`[BaristaSchedulePage] localStorage quota full, skipped caching "${key}" (Cloud/Sheet sync still active).`, err);
+    }
+  }
+}
+
 // Helper to sanitize schedules (deduplicates by baristaId + date and prunes invalid/orphaned entries)
 function sanitizeScheduleEntries(rawSchedules: BaristaScheduleEntry[], validBaristas: Barista[]): BaristaScheduleEntry[] {
   if (!Array.isArray(rawSchedules)) return [];
@@ -204,7 +226,7 @@ export default function BaristaSchedulePage({
     currentShifts = latestShiftsRef.current
   ) => {
     if (!isInitialMountDoneRef.current || isApplyingRemoteRef.current) return;
-    localStorage.setItem(BARISTA_UPDATED_AT_KEY, String(Date.now()));
+    safeSetLocalStorage(BARISTA_UPDATED_AT_KEY, String(Date.now()));
     hasPendingSyncRef.current = true;
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
 
@@ -291,13 +313,13 @@ export default function BaristaSchedulePage({
 
       if (remoteBaristas && remoteBaristas.length > 0) {
         setBaristas(remoteBaristas);
-        localStorage.setItem(STORAGE_KEYS.BARISTAS, JSON.stringify(remoteBaristas));
+        safeSetLocalStorage(STORAGE_KEYS.BARISTAS, JSON.stringify(remoteBaristas));
         hasNewData = true;
       }
 
       if (remoteShifts && remoteShifts.length > 0) {
         setShifts(remoteShifts);
-        localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(remoteShifts));
+        safeSetLocalStorage(STORAGE_KEYS.SHIFTS, JSON.stringify(remoteShifts));
         hasNewData = true;
       }
 
@@ -326,7 +348,7 @@ export default function BaristaSchedulePage({
             combined = effectiveRemoteSchedules;
           }
           const sanitized = sanitizeScheduleEntries(combined, validBars);
-          localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(sanitized));
+          safeSetLocalStorage(STORAGE_KEYS.SCHEDULES, JSON.stringify(sanitized));
           return sanitized;
         });
         hasNewData = true;
@@ -334,18 +356,18 @@ export default function BaristaSchedulePage({
 
       if (roleSalSlot?.items && Array.isArray(roleSalSlot.items) && roleSalSlot.items.length > 0) {
         setRoleStandards(roleSalSlot.items);
-        localStorage.setItem(STORAGE_KEYS.ROLE_SALARIES, JSON.stringify(roleSalSlot.items));
+        safeSetLocalStorage(STORAGE_KEYS.ROLE_SALARIES, JSON.stringify(roleSalSlot.items));
         hasNewData = true;
       }
 
       if (payrollAdjSlot?.items && typeof payrollAdjSlot.items === 'object') {
         setPayrollAdjustments(payrollAdjSlot.items);
-        localStorage.setItem(STORAGE_KEYS.PAYROLL_ADJUSTMENTS, JSON.stringify(payrollAdjSlot.items));
+        safeSetLocalStorage(STORAGE_KEYS.PAYROLL_ADJUSTMENTS, JSON.stringify(payrollAdjSlot.items));
         hasNewData = true;
       }
 
       if (hasNewData && remoteUpdatedAt > 0 && remoteUpdatedAt > localUpdatedAt) {
-        localStorage.setItem(BARISTA_UPDATED_AT_KEY, String(remoteUpdatedAt));
+        safeSetLocalStorage(BARISTA_UPDATED_AT_KEY, String(remoteUpdatedAt));
       }
       setTimeout(() => { isApplyingRemoteRef.current = false; }, 300);
 
@@ -459,10 +481,10 @@ export default function BaristaSchedulePage({
       setBaristas(nextBaristas);
       setShifts(nextShifts);
       setSchedules(nextSchedules);
-      localStorage.setItem(STORAGE_KEYS.BARISTAS, JSON.stringify(nextBaristas));
-      localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(nextShifts));
-      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(nextSchedules));
-      localStorage.setItem(BARISTA_UPDATED_AT_KEY, String(Date.now()));
+      safeSetLocalStorage(STORAGE_KEYS.BARISTAS, JSON.stringify(nextBaristas));
+      safeSetLocalStorage(STORAGE_KEYS.SHIFTS, JSON.stringify(nextShifts));
+      safeSetLocalStorage(STORAGE_KEYS.SCHEDULES, JSON.stringify(nextSchedules));
+      safeSetLocalStorage(BARISTA_UPDATED_AT_KEY, String(Date.now()));
 
       triggerCloudSync(nextSchedules, nextBaristas, nextShifts);
       showToast(`Berhasil mengimpor JSON: ${nextSchedules.length} jadwal, ${nextBaristas.length} barista, ${nextShifts.length} shift.`);
@@ -746,7 +768,7 @@ export default function BaristaSchedulePage({
   // Sync to LocalStorage & Realtime Cloud Sync
   useEffect(() => {
     latestBaristasRef.current = baristas;
-    localStorage.setItem(STORAGE_KEYS.BARISTAS, JSON.stringify(baristas));
+    safeSetLocalStorage(STORAGE_KEYS.BARISTAS, JSON.stringify(baristas));
     if (isInitialMountDoneRef.current && !isApplyingRemoteRef.current) {
       triggerCloudSync(latestSchedulesRef.current, baristas, latestShiftsRef.current);
     }
@@ -754,7 +776,7 @@ export default function BaristaSchedulePage({
 
   useEffect(() => {
     latestShiftsRef.current = shifts;
-    localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(shifts));
+    safeSetLocalStorage(STORAGE_KEYS.SHIFTS, JSON.stringify(shifts));
     if (isInitialMountDoneRef.current && !isApplyingRemoteRef.current) {
       triggerCloudSync(latestSchedulesRef.current, latestBaristasRef.current, shifts);
     }
@@ -762,26 +784,26 @@ export default function BaristaSchedulePage({
 
   useEffect(() => {
     latestSchedulesRef.current = schedules;
-    localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
+    safeSetLocalStorage(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
     if (isInitialMountDoneRef.current && !isApplyingRemoteRef.current) {
       triggerCloudSync(schedules, latestBaristasRef.current, latestShiftsRef.current);
     }
   }, [schedules]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROLE_SALARIES, JSON.stringify(roleStandards));
+    safeSetLocalStorage(STORAGE_KEYS.ROLE_SALARIES, JSON.stringify(roleStandards));
     if (isInitialMountDoneRef.current && !isApplyingRemoteRef.current) {
       const now = Date.now();
-      localStorage.setItem(BARISTA_UPDATED_AT_KEY, String(now));
+      safeSetLocalStorage(BARISTA_UPDATED_AT_KEY, String(now));
       saveCloudSlot('barista_role_salaries', { items: roleStandards, updatedAt: now }).catch(() => {});
     }
   }, [roleStandards]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.PAYROLL_ADJUSTMENTS, JSON.stringify(payrollAdjustments));
+    safeSetLocalStorage(STORAGE_KEYS.PAYROLL_ADJUSTMENTS, JSON.stringify(payrollAdjustments));
     if (isInitialMountDoneRef.current && !isApplyingRemoteRef.current) {
       const now = Date.now();
-      localStorage.setItem(BARISTA_UPDATED_AT_KEY, String(now));
+      safeSetLocalStorage(BARISTA_UPDATED_AT_KEY, String(now));
       saveCloudSlot('barista_payroll_adjustments', { items: payrollAdjustments, updatedAt: now }).catch(() => {});
     }
   }, [payrollAdjustments]);
