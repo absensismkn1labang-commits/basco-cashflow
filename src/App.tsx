@@ -963,6 +963,25 @@ export default function App() {
     }
   };
 
+  // Safe localStorage writer that never throws QuotaExceededError
+  const safeSetStorage = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      try {
+        // Free non-essential log/chat caches and retry once
+        ["aruskas_activity_logs", "aruskas_usage_history", "aruskas_ai_chat_history"].forEach(
+          (k) => {
+            if (k !== key) localStorage.removeItem(k);
+          },
+        );
+        localStorage.setItem(key, value);
+      } catch {
+        console.warn(`[App] localStorage quota full, skipped caching "${key}"`);
+      }
+    }
+  };
+
   // Fetch transactions from sheets
   const loadTransactionsFromSheet = async (id: string, accessToken: string) => {
     setIsLoadingData(true);
@@ -971,7 +990,7 @@ export default function App() {
       const list = await fetchTransactions(id, accessToken);
       setTransactions(list);
       if (list.length > 0) {
-        localStorage.setItem(
+        safeSetStorage(
           "aruskas_manager_transactions",
           JSON.stringify(list),
         );
@@ -979,16 +998,20 @@ export default function App() {
       }
 
       // Fetch custom categories from sheet
-      const sheetCats = await fetchCategories(id, accessToken);
-      if (sheetCats && sheetCats.length > 0) {
-        setCategories(sheetCats);
+      try {
+        const sheetCats = await fetchCategories(id, accessToken);
+        if (sheetCats && sheetCats.length > 0) {
+          setCategories(sheetCats);
+        }
+      } catch (catErr) {
+        console.warn("Could not sync categories on app start:", catErr);
       }
 
       // Fetch ingredients and stock opname from sheet on app entry
       try {
         const remoteIngs = await fetchIngredientsFromSheet(id, accessToken);
         if (remoteIngs && remoteIngs.length > 0) {
-          localStorage.setItem(
+          safeSetStorage(
             "aruskas_cogs_ingredients",
             JSON.stringify(remoteIngs),
           );
@@ -999,18 +1022,18 @@ export default function App() {
           accessToken,
         );
         if (allOpname && allOpname.reports.length > 0) {
-          localStorage.setItem(
+          safeSetStorage(
             "basco_opname_reports_history",
             JSON.stringify(allOpname.reports),
           );
           Object.entries(allOpname.monthlyEntries).forEach(([m, val]) => {
-            localStorage.setItem(
+            safeSetStorage(
               `basco_opname_draft_${m}`,
               JSON.stringify(val.entries),
             );
             const report = allOpname.reports.find((r) => r.periodeBulan === m);
             if (report) {
-              localStorage.setItem(
+              safeSetStorage(
                 `basco_opname_report_${m}`,
                 JSON.stringify(report),
               );
@@ -1028,7 +1051,7 @@ export default function App() {
           accessToken,
         );
         if (remoteCalendar && remoteCalendar.length > 0) {
-          localStorage.setItem(
+          safeSetStorage(
             CALENDAR_NOTES_STORAGE_KEY,
             JSON.stringify(remoteCalendar),
           );
