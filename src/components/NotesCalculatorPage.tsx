@@ -1,0 +1,1054 @@
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  StickyNote,
+  Calculator,
+  Plus,
+  Search,
+  Pin,
+  PinOff,
+  Trash2,
+  Copy,
+  Check,
+  Cloud,
+  ArrowDownToLine,
+  FileSpreadsheet,
+  Delete,
+  CornerDownLeft,
+  Sparkles,
+  ListPlus,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
+import { formatRupiah } from '../utils';
+import {
+  NoteItem,
+  NoteCategory,
+  NoteColor,
+  NoteCalcItem,
+  NotesCalculatorStoreState,
+  NOTES_CALCULATOR_STORAGE_KEY,
+  NOTE_CATEGORIES,
+  NOTE_COLOR_STYLES,
+  NOTE_CATEGORY_BADGES,
+  evaluateMathExpression,
+  formatCalcNumber,
+  getNoteCalcTotal,
+} from '../utils/notesCalculatorData';
+import {
+  fetchNotesCalculatorFromSheet,
+  saveNotesCalculatorToSheet,
+} from '../sheetsService';
+
+interface NotesCalculatorPageProps {
+  spreadsheetId?: string | null;
+  token?: string | null;
+}
+
+const getNowStamp = () => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const createEmptyNote = (): NoteItem => {
+  const now = getNowStamp();
+  return {
+    id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: '',
+    content: '',
+    category: 'Umum',
+    color: 'white',
+    isPinned: false,
+    calcItems: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+};
+
+export default function NotesCalculatorPage({
+  spreadsheetId,
+  token,
+}: NotesCalculatorPageProps) {
+  const [storeState, setStoreState] = useState<NotesCalculatorStoreState>(() => {
+    try {
+      const raw = localStorage.getItem(NOTES_CALCULATOR_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.notes)) {
+          return {
+            notes: parsed.notes,
+            updatedAt: Number(parsed.updatedAt) || 0,
+          };
+        }
+      }
+    } catch {}
+    return { notes: [], updatedAt: 0 };
+  });
+
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(() => {
+    try {
+      const raw = localStorage.getItem(NOTES_CALCULATOR_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.notes?.length > 0) return parsed.notes[0].id;
+      }
+    } catch {}
+    return null;
+  });
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterCategory, setFilterCategory] = useState<string>('ALL');
+  const [onlyPinned, setOnlyPinned] = useState(false);
+
+  // Sync UI state
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Calculator state
+  const [calcExpr, setCalcExpr] = useState('');
+  const [calcLabel, setCalcLabel] = useState('');
+  const [calcError, setCalcError] = useState<string | null>(null);
+  const [calcHistory, setCalcHistory] = useState<NoteCalcItem[]>([]);
+  const [copiedCalc, setCopiedCalc] = useState(false);
+
+  const syncTimeoutRef = useRef<any>(null);
+  const latestStateRef = useRef(storeState);
+  latestStateRef.current = storeState;
+
+  const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  // Persist to localStorage & debounced Cloud + Google Sheets sync
+  const updateStore = useCallback(
+    (updater: (prev: NotesCalculatorStoreState) => NotesCalculatorStoreState, immediate = false) => {
+      setStoreState((prev) => {
+        const next = updater(prev);
+        const stamped: NotesCalculatorStoreState = {
+          notes: next.notes,
+          updatedAt: Date.now(),
+        };
+        latestStateRef.current = stamped;
+        try {
+          localStorage.setItem(NOTES_CALCULATOR_STORAGE_KEY, JSON.stringify(stamped));
+        } catch {}
+
+        if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+        const runSync = async () => {
+          setIsSyncing(true);
+          try {
+            await saveNotesCalculatorToSheet(spreadsheetId || '', latestStateRef.current, token || '');
+            setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+          } catch {}
+          setIsSyncing(false);
+        };
+
+        if (immediate) {
+          void runSync();
+        } else {
+          syncTimeoutRef.current = setTimeout(runSync, 900);
+        }
+        return stamped;
+      });
+    },
+    [spreadsheetId, token]
+  );
+
+  // Pull from Cloud / Google Sheets on mount
+  const handlePullFromSheet = useCallback(
+    async (manual = false) => {
+      setIsSyncing(true);
+      try {
+        const remote = await fetchNotesCalculatorFromSheet(spreadsheetId || '', token || '');
+        if (remote && Array.isArray(remote.notes) && remote.notes.length > 0) {
+          const localTs = latestStateRef.current.updatedAt || 0;
+          const remoteTs = remote.updatedAt || 0;
+          if (!manual && localTs > remoteTs && latestStateRef.current.notes.length > 0) {
+            // Local is newer -> push up
+            await saveNotesCalculatorToSheet(spreadsheetId || '', latestStateRef.current, token || '');
+          } else {
+            setStoreState(remote);
+            latestStateRef.current = remote;
+            try {
+              localStorage.setItem(NOTES_CALCULATOR_STORAGE_KEY, JSON.stringify(remote));
+            } catch {}
+            setSelectedNoteId((cur) => cur || remote.notes[0]?.id || null);
+          }
+          setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+          if (manual) showToast(`Berhasil menarik ${remote.notes.length} catatan dari Spreadsheet & Cloud.`);
+        } else if (manual) {
+          showToast('Belum ada catatan di Spreadsheet. Catatan lokal Anda siap disimpan.', 'error');
+        }
+      } catch {
+        if (manual) showToast('Gagal menarik catatan dari Spreadsheet.', 'error');
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [spreadsheetId, token, showToast]
+  );
+
+  useEffect(() => {
+    void handlePullFromSheet(false);
+    return () => {
+      if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+    };
+  }, [handlePullFromSheet]);
+
+  const handleManualSaveToSheet = async () => {
+    setIsSyncing(true);
+    try {
+      const res = await saveNotesCalculatorToSheet(spreadsheetId || '', latestStateRef.current, token || '');
+      const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      setLastSyncTime(t);
+      if (res.sheetOk) {
+        showToast(`${latestStateRef.current.notes.length} catatan berhasil disimpan ke Google Sheets (Tab 'Notes & Kalkulator') & Cloud!`);
+      } else if (res.cloudOk) {
+        showToast(`${latestStateRef.current.notes.length} catatan tersimpan ke Cloud! (Hubungkan Google OAuth untuk sync langsung ke tab Sheet).`);
+      } else {
+        showToast('Gagal menyimpan ke Cloud/Sheet. Cek koneksi internet.', 'error');
+      }
+    } catch {
+      showToast('Gagal menyimpan ke Spreadsheet.', 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Filtered & sorted notes (Pinned first, then newest updated)
+  const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...storeState.notes]
+      .filter((n) => {
+        if (onlyPinned && !n.isPinned) return false;
+        if (filterCategory !== 'ALL' && n.category !== filterCategory) return false;
+        if (q) {
+          const inTitle = (n.title || '').toLowerCase().includes(q);
+          const inContent = (n.content || '').toLowerCase().includes(q);
+          const inCalc = (n.calcItems || []).some(
+            (c) => c.label.toLowerCase().includes(q) || c.expression.toLowerCase().includes(q)
+          );
+          if (!inTitle && !inContent && !inCalc) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+      });
+  }, [storeState.notes, searchQuery, filterCategory, onlyPinned]);
+
+  const activeNote = useMemo(
+    () => storeState.notes.find((n) => n.id === selectedNoteId) || null,
+    [storeState.notes, selectedNoteId]
+  );
+
+  // Note CRUD
+  const handleCreateNote = () => {
+    const fresh = createEmptyNote();
+    updateStore((prev) => ({ ...prev, notes: [fresh, ...prev.notes] }), true);
+    setSelectedNoteId(fresh.id);
+  };
+
+  const handleUpdateActiveNote = (patch: Partial<NoteItem>) => {
+    if (!selectedNoteId) return;
+    const now = getNowStamp();
+    updateStore((prev) => ({
+      ...prev,
+      notes: prev.notes.map((n) =>
+        n.id === selectedNoteId ? { ...n, ...patch, updatedAt: now } : n
+      ),
+    }));
+  };
+
+  const handleTogglePin = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    updateStore(
+      (prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) =>
+          n.id === id ? { ...n, isPinned: !n.isPinned, updatedAt: getNowStamp() } : n
+        ),
+      }),
+      true
+    );
+  };
+
+  const handleDeleteNote = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const target = storeState.notes.find((n) => n.id === id);
+    if (!window.confirm(`Hapus catatan "${target?.title || 'Tanpa Judul'}"?`)) return;
+    updateStore(
+      (prev) => ({
+        ...prev,
+        notes: prev.notes.filter((n) => n.id !== id),
+      }),
+      true
+    );
+    if (selectedNoteId === id) {
+      const remaining = storeState.notes.filter((n) => n.id !== id);
+      setSelectedNoteId(remaining[0]?.id || null);
+    }
+    showToast('Catatan dihapus.');
+  };
+
+  const handleCopyNoteText = (note: NoteItem) => {
+    const lines: string[] = [];
+    if (note.title) lines.push(note.title);
+    if (note.content) lines.push(note.content);
+    if (note.calcItems && note.calcItems.length > 0) {
+      lines.push('\n--- Rincian Hitungan ---');
+      note.calcItems.forEach((c) => {
+        lines.push(`${c.label ? `${c.label}: ` : ''}${c.expression} = ${formatCalcNumber(c.result)}`);
+      });
+      lines.push(`TOTAL: ${formatRupiah(getNoteCalcTotal(note))}`);
+    }
+    navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
+    setCopiedId(note.id);
+    setTimeout(() => setCopiedId(null), 1800);
+    showToast('Isi catatan disalin ke clipboard.');
+  };
+
+  const handleDeleteCalcItemFromNote = (calcItemId: string) => {
+    if (!activeNote) return;
+    const nextCalc = (activeNote.calcItems || []).filter((c) => c.id !== calcItemId);
+    handleUpdateActiveNote({ calcItems: nextCalc });
+  };
+
+  // Calculator live preview
+  const liveEval = useMemo(() => {
+    if (!calcExpr.trim()) return null;
+    return evaluateMathExpression(calcExpr);
+  }, [calcExpr]);
+
+  const appendCalcToken = (tok: string) => {
+    setCalcError(null);
+    setCalcExpr((prev) => prev + tok);
+  };
+
+  const handleCalcBackspace = () => {
+    setCalcError(null);
+    setCalcExpr((prev) => prev.slice(0, -1));
+  };
+
+  const handleCalcClear = () => {
+    setCalcError(null);
+    setCalcExpr('');
+  };
+
+  const handleCalcEquals = () => {
+    if (!calcExpr.trim()) return;
+    const res = evaluateMathExpression(calcExpr);
+    if (!res.valid) {
+      setCalcError(res.error || 'Format hitungan salah');
+      return;
+    }
+    setCalcError(null);
+    const entry: NoteCalcItem = {
+      id: `calc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      label: calcLabel.trim(),
+      expression: calcExpr.trim(),
+      result: res.value,
+    };
+    setCalcHistory((prev) => [entry, ...prev].slice(0, 30));
+    setCalcExpr(String(res.value));
+    setCalcLabel('');
+  };
+
+  const handleApplyPpn11 = () => {
+    if (!calcExpr.trim()) return;
+    const res = evaluateMathExpression(calcExpr);
+    if (!res.valid) {
+      setCalcError(res.error || 'Format hitungan salah');
+      return;
+    }
+    setCalcExpr(`(${calcExpr.trim()})+11%`);
+    setCalcError(null);
+  };
+
+  const insertCalcItemToNote = (item: NoteCalcItem, alsoAppendText = true) => {
+    const lineText = `${item.label ? `${item.label}: ` : ''}${item.expression} = ${formatCalcNumber(item.result)}`;
+    if (!activeNote) {
+      // Auto-create a new note if none selected
+      const fresh = createEmptyNote();
+      fresh.title = item.label || `Catatan Hitungan ${new Date().toLocaleDateString('id-ID')}`;
+      fresh.content = alsoAppendText ? lineText : '';
+      fresh.category = 'Keuangan';
+      fresh.calcItems = [item];
+      updateStore((prev) => ({ ...prev, notes: [fresh, ...prev.notes] }), true);
+      setSelectedNoteId(fresh.id);
+      showToast('Catatan baru dibuat & hasil hitungan dimasukkan!');
+      return;
+    }
+
+    const nextCalcItems = [...(activeNote.calcItems || []), item];
+    const nextContent = alsoAppendText
+      ? activeNote.content
+        ? `${activeNote.content}\n${lineText}`
+        : lineText
+      : activeNote.content;
+
+    handleUpdateActiveNote({
+      calcItems: nextCalcItems,
+      content: nextContent,
+    });
+    showToast('Hasil hitungan dimasukkan ke catatan!');
+  };
+
+  const handleInsertCurrentCalcToNote = () => {
+    if (!calcExpr.trim()) return;
+    const res = evaluateMathExpression(calcExpr);
+    if (!res.valid) {
+      setCalcError(res.error || 'Format hitungan salah');
+      return;
+    }
+    const item: NoteCalcItem = {
+      id: `calc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      label: calcLabel.trim(),
+      expression: calcExpr.trim(),
+      result: res.value,
+    };
+    setCalcHistory((prev) => [item, ...prev].slice(0, 30));
+    insertCalcItemToNote(item, true);
+    setCalcLabel('');
+  };
+
+  const handleInsertAllHistoryToNote = () => {
+    if (calcHistory.length === 0) return;
+    const itemsChronological = [...calcHistory].reverse();
+    const lines = itemsChronological.map(
+      (it) => `${it.label ? `${it.label}: ` : ''}${it.expression} = ${formatCalcNumber(it.result)}`
+    );
+    const total = itemsChronological.reduce((s, it) => s + it.result, 0);
+    const block = `${lines.join('\n')}\nTotal: ${formatRupiah(total)}`;
+
+    if (!activeNote) {
+      const fresh = createEmptyNote();
+      fresh.title = `Rekap Hitungan ${new Date().toLocaleDateString('id-ID')}`;
+      fresh.category = 'Keuangan';
+      fresh.content = block;
+      fresh.calcItems = itemsChronological;
+      updateStore((prev) => ({ ...prev, notes: [fresh, ...prev.notes] }), true);
+      setSelectedNoteId(fresh.id);
+    } else {
+      handleUpdateActiveNote({
+        calcItems: [...(activeNote.calcItems || []), ...itemsChronological],
+        content: activeNote.content ? `${activeNote.content}\n${block}` : block,
+      });
+    }
+    showToast(`${itemsChronological.length} riwayat hitungan dimasukkan ke catatan!`);
+  };
+
+  const handleCopyCalcResult = () => {
+    const val = liveEval?.valid ? liveEval.value : Number(calcExpr);
+    if (!Number.isFinite(val)) return;
+    navigator.clipboard?.writeText(formatCalcNumber(val)).catch(() => {});
+    setCopiedCalc(true);
+    setTimeout(() => setCopiedCalc(false), 1500);
+  };
+
+  const handleExportExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const rows = storeState.notes.map((n, idx) => ({
+      No: idx + 1,
+      Judul: n.title || 'Tanpa Judul',
+      Kategori: n.category,
+      Pin: n.isPinned ? 'Ya' : 'Tidak',
+      'Isi Catatan': n.content,
+      'Rincian Hitungan': (n.calcItems || [])
+        .map((c) => `${c.label ? `${c.label}: ` : ''}${c.expression} = ${formatCalcNumber(c.result)}`)
+        .join(' | '),
+      'Total Hitungan (Rp)': getNoteCalcTotal(n),
+      Dibuat: n.createdAt,
+      Diperbarui: n.updatedAt,
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, 'Notes & Kalkulator');
+    XLSX.writeFile(wb, `Notes-Kalkulator-Basco-${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const historyTotal = useMemo(
+    () => calcHistory.reduce((s, item) => s + (Number(item.result) || 0), 0),
+    [calcHistory]
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Toast */}
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-lg border text-xs font-bold flex items-center gap-2 ${
+            toast.type === 'success'
+              ? 'bg-emerald-900 text-white border-emerald-700'
+              : 'bg-rose-900 text-white border-rose-700'
+          }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 text-rose-300" />
+          )}
+          <span>{toast.msg}</span>
+        </div>
+      )}
+
+      {/* Header & Toolbar */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 bg-amber-100 text-amber-800 rounded-xl border border-amber-200 shrink-0">
+            <StickyNote className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-black text-slate-900">Notes &amp; Kalkulator</h2>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                {storeState.notes.length} Catatan
+              </span>
+              {lastSyncTime && (
+                <span className="text-[10.5px] text-slate-400 font-semibold">
+                  • Sinkron {lastSyncTime}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Catat belanja, resep, evaluasi, dan hitung cepat langsung tersimpan otomatis ke Google Sheets &amp; Cloud.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handlePullFromSheet(true)}
+            disabled={isSyncing}
+            className="px-3 py-1.5 text-xs font-bold bg-slate-50 text-slate-700 border border-slate-200 rounded-xl hover:bg-slate-100 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowDownToLine className="h-3.5 w-3.5" />
+            <span>Tarik Sheet</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleManualSaveToSheet()}
+            disabled={isSyncing}
+            className="px-3 py-1.5 text-xs font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <Cloud className="h-3.5 w-3.5" />
+            <span>{isSyncing ? 'Menyimpan...' : 'Simpan ke Sheet'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="px-3 py-1.5 text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded-xl hover:bg-teal-100 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>Export Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateNote}
+            className="px-3.5 py-1.5 text-xs font-black bg-amber-500 text-slate-950 rounded-xl hover:bg-amber-600 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Catatan Baru</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main 2-Column Workspace: Left Notes + Right Calculator */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN (7/12): Notes List + Active Note Editor */}
+        <div className="lg:col-span-7 xl:col-span-8 space-y-4">
+          {/* Active Note Editor */}
+          {activeNote ? (
+            <div
+              className={`rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3 transition ${NOTE_COLOR_STYLES[activeNote.color].cardBg} ${NOTE_COLOR_STYLES[activeNote.color].border}`}
+            >
+              {/* Editor Top Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={activeNote.category}
+                    onChange={(e) => handleUpdateActiveNote({ category: e.target.value as NoteCategory })}
+                    className="px-2.5 py-1 bg-white/90 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 focus:outline-none focus:border-amber-500"
+                  >
+                    {NOTE_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+
+                  {/* Color Dots */}
+                  <div className="flex items-center gap-1.5 bg-white/80 px-2 py-1 rounded-lg border border-slate-200/80">
+                    {(Object.keys(NOTE_COLOR_STYLES) as NoteColor[]).map((col) => (
+                      <button
+                        key={col}
+                        type="button"
+                        onClick={() => handleUpdateActiveNote({ color: col })}
+                        title={NOTE_COLOR_STYLES[col].label}
+                        className={`w-4 h-4 rounded-full cursor-pointer transition ${NOTE_COLOR_STYLES[col].dot} ${
+                          activeNote.color === col ? `ring-2 ring-offset-1 ${NOTE_COLOR_STYLES[col].activeRing}` : 'opacity-70 hover:opacity-100'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePin(activeNote.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border flex items-center gap-1 cursor-pointer transition ${
+                      activeNote.isPinned
+                        ? 'bg-amber-500 text-slate-950 border-amber-500'
+                        : 'bg-white/90 text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {activeNote.isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                    <span>{activeNote.isPinned ? 'Tersemat' : 'Sematkan'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyNoteText(activeNote)}
+                    className="px-2.5 py-1 bg-white/90 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold hover:bg-slate-50 flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedId === activeNote.id ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>Salin</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteNote(activeNote.id)}
+                    className="p-1.5 bg-white/90 text-slate-400 hover:text-rose-600 border border-slate-200 rounded-lg cursor-pointer"
+                    title="Hapus catatan"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Title Input */}
+              <input
+                type="text"
+                value={activeNote.title}
+                onChange={(e) => handleUpdateActiveNote({ title: e.target.value })}
+                placeholder="Judul catatan... (misal: Rencana Belanja Mingguan, Hitung Promo, dll)"
+                className="w-full bg-transparent text-base sm:text-lg font-black text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+
+              {/* Content Textarea */}
+              <textarea
+                value={activeNote.content}
+                onChange={(e) => handleUpdateActiveNote({ content: e.target.value })}
+                rows={7}
+                placeholder="Tulis catatan Anda di sini... Anda juga bisa mengirim hasil hitungan dari Kalkulator di samping langsung masuk ke catatan ini."
+                className="w-full bg-white/75 border border-slate-200/80 rounded-xl p-3 text-xs sm:text-sm text-slate-800 leading-relaxed focus:bg-white focus:outline-none focus:border-amber-500 resize-y"
+              />
+
+              {/* Attached Calculator Items in this Note */}
+              {activeNote.calcItems && activeNote.calcItems.length > 0 && (
+                <div className="bg-white/90 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                      <Calculator className="h-3.5 w-3.5 text-amber-600" />
+                      Rincian Hitungan Tersimpan ({activeNote.calcItems.length})
+                    </span>
+                    <span className="text-xs font-black font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">
+                      Total: {formatRupiah(getNoteCalcTotal(activeNote))}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
+                    {activeNote.calcItems.map((c) => (
+                      <div key={c.id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          {c.label && <span className="font-bold text-slate-800 mr-1.5">{c.label}:</span>}
+                          <span className="font-mono text-slate-500">{c.expression}</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-black text-slate-900">
+                            = {formatCalcNumber(c.result)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCalcItemFromNote(c.id)}
+                            className="text-slate-300 hover:text-rose-500 cursor-pointer"
+                            title="Hapus baris hitungan"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-medium pt-1">
+                <span>Dibuat: {activeNote.createdAt}</span>
+                <span>Diperbarui: {activeNote.updatedAt} (Auto-sync aktif)</span>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center space-y-3">
+              <StickyNote className="h-10 w-10 text-amber-400 mx-auto" />
+              <div>
+                <h3 className="text-sm font-black text-slate-800">Belum Ada Catatan Dipilih</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Klik <strong>+ Catatan Baru</strong> atau langsung kirim hasil dari Kalkulator di sebelah kanan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateNote}
+                className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Buat Catatan Pertama</span>
+              </button>
+            </div>
+          )}
+
+          {/* Notes List Card */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari judul, isi catatan, atau hitungan..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+              >
+                <option value="ALL">Semua Kategori</option>
+                {NOTE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setOnlyPinned(!onlyPinned)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1 cursor-pointer transition ${
+                  onlyPinned
+                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Pin className="h-3.5 w-3.5" />
+                <span>Disematkan</span>
+              </button>
+            </div>
+
+            {filteredNotes.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                {storeState.notes.length === 0
+                  ? 'Belum ada catatan tersimpan.'
+                  : 'Tidak ada catatan yang cocok dengan pencarian/filter.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {filteredNotes.map((note) => {
+                  const isSelected = note.id === selectedNoteId;
+                  const calcTotal = getNoteCalcTotal(note);
+                  const style = NOTE_COLOR_STYLES[note.color] || NOTE_COLOR_STYLES.white;
+                  return (
+                    <div
+                      key={note.id}
+                      onClick={() => setSelectedNoteId(note.id)}
+                      className={`p-3 rounded-xl border cursor-pointer transition space-y-1.5 ${style.cardBg} ${
+                        isSelected
+                          ? 'border-amber-500 ring-2 ring-amber-400/40 shadow-xs'
+                          : `${style.border} hover:border-slate-300`
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-black text-xs text-slate-900 line-clamp-1">
+                          {note.title || 'Tanpa Judul'}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => handleTogglePin(note.id, e)}
+                            className={`p-1 rounded cursor-pointer ${
+                              note.isPinned ? 'text-amber-600' : 'text-slate-300 hover:text-slate-500'
+                            }`}
+                            title={note.isPinned ? 'Lepas sematan' : 'Sematkan'}
+                          >
+                            <Pin className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteNote(note.id, e)}
+                            className="p-1 text-slate-300 hover:text-rose-600 rounded cursor-pointer"
+                            title="Hapus"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-slate-600 line-clamp-2 whitespace-pre-line min-h-[28px]">
+                        {note.content || 'Belum ada isi catatan...'}
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${
+                              NOTE_CATEGORY_BADGES[note.category] || NOTE_CATEGORY_BADGES.Umum
+                            }`}
+                          >
+                            {note.category}
+                          </span>
+                          {calcTotal > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-mono font-bold">
+                              {formatRupiah(calcTotal)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[9.5px] text-slate-400 font-mono">
+                          {note.updatedAt.slice(5, 16)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN (5/12): Smart Calculator & Calc Tape */}
+        <div className="lg:col-span-5 xl:col-span-4 space-y-4 lg:sticky lg:top-20">
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-slate-900 text-amber-400 rounded-lg">
+                  <Calculator className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Kalkulator Cepat</h3>
+                  <p className="text-[10.5px] text-slate-500">Bisa ketik langsung di keyboard atau klik tombol</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyCalcResult}
+                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                title="Salin angka hasil"
+              >
+                {copiedCalc ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedCalc ? 'Tersalin' : 'Salin'}</span>
+              </button>
+            </div>
+
+            {/* Calculator Display */}
+            <div className="bg-slate-900 rounded-2xl p-3.5 text-right space-y-1.5 border border-slate-800">
+              <input
+                type="text"
+                value={calcExpr}
+                onChange={(e) => {
+                  setCalcExpr(e.target.value);
+                  setCalcError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCalcEquals();
+                  } else if (e.key === 'Escape') {
+                    handleCalcClear();
+                  }
+                }}
+                placeholder="0"
+                className="w-full bg-transparent text-right text-slate-200 font-mono text-base font-bold focus:outline-none placeholder:text-slate-600"
+              />
+              <div className="min-h-[28px] flex items-center justify-between gap-2 border-t border-slate-800 pt-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Hasil
+                </span>
+                {calcError ? (
+                  <span className="text-xs font-bold text-rose-400">{calcError}</span>
+                ) : liveEval?.valid ? (
+                  <span className="text-xl font-black font-mono text-amber-400 truncate">
+                    {formatCalcNumber(liveEval.value)}
+                  </span>
+                ) : (
+                  <span className="text-xl font-black font-mono text-slate-600">0</span>
+                )}
+              </div>
+            </div>
+
+            {/* Optional label for inserting to note */}
+            <input
+              type="text"
+              value={calcLabel}
+              onChange={(e) => setCalcLabel(e.target.value)}
+              placeholder="Keterangan hitungan (opsional, misal: Susu UHT 12x)"
+              className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-amber-500"
+            />
+
+            {/* Keypad */}
+            <div className="grid grid-cols-5 gap-1.5 text-xs font-black">
+              <button type="button" onClick={handleCalcClear} className="py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer">
+                C
+              </button>
+              <button type="button" onClick={handleCalcBackspace} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer" title="Hapus 1 karakter">
+                <Delete className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => appendCalcToken('(')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                (
+              </button>
+              <button type="button" onClick={() => appendCalcToken(')')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                )
+              </button>
+              <button type="button" onClick={() => appendCalcToken('÷')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
+                ÷
+              </button>
+
+              {['7', '8', '9'].map((n) => (
+                <button key={n} type="button" onClick={() => appendCalcToken(n)} className="py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                  {n}
+                </button>
+              ))}
+              <button type="button" onClick={() => appendCalcToken('%')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                %
+              </button>
+              <button type="button" onClick={() => appendCalcToken('×')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
+                ×
+              </button>
+
+              {['4', '5', '6'].map((n) => (
+                <button key={n} type="button" onClick={() => appendCalcToken(n)} className="py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                  {n}
+                </button>
+              ))}
+              <button type="button" onClick={() => appendCalcToken('000')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer font-mono">
+                000
+              </button>
+              <button type="button" onClick={() => appendCalcToken('-')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
+                −
+              </button>
+
+              {['1', '2', '3'].map((n) => (
+                <button key={n} type="button" onClick={() => appendCalcToken(n)} className="py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                  {n}
+                </button>
+              ))}
+              <button type="button" onClick={() => appendCalcToken('.')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer text-sm">
+                .
+              </button>
+              <button type="button" onClick={() => appendCalcToken('+')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
+                +
+              </button>
+
+              <button type="button" onClick={() => appendCalcToken('0')} className="col-span-2 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                0
+              </button>
+              <button type="button" onClick={handleApplyPpn11} className="py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 cursor-pointer text-[10px]" title="Tambahkan PPN 11%">
+                +11%
+              </button>
+              <button type="button" onClick={handleCalcEquals} className="col-span-2 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer text-sm flex items-center justify-center gap-1">
+                <span>=</span>
+                <CornerDownLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Insert into Note CTA */}
+            <button
+              type="button"
+              onClick={handleInsertCurrentCalcToNote}
+              disabled={!liveEval?.valid}
+              className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <ListPlus className="h-4 w-4" />
+              <span>Masukkan Hasil ke Catatan Aktif</span>
+            </button>
+          </div>
+
+          {/* Calculation Tape / History */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                Riwayat Hitungan ({calcHistory.length})
+              </span>
+              {calcHistory.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleInsertAllHistoryToNote}
+                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                  >
+                    + Semua ke Note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalcHistory([])}
+                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                  >
+                    Bersihkan
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {calcHistory.length === 0 ? (
+              <p className="text-[11px] text-slate-400 text-center py-3">
+                Tekan <strong>=</strong> untuk merekam riwayat hitungan di sini.
+              </p>
+            ) : (
+              <>
+                <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
+                  {calcHistory.map((item) => (
+                    <div key={item.id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setCalcExpr(String(item.result))}
+                        className="text-left min-w-0 hover:text-amber-700 cursor-pointer"
+                        title="Klik untuk pakai angka ini lagi"
+                      >
+                        {item.label && <div className="font-bold text-slate-800 truncate">{item.label}</div>}
+                        <div className="font-mono text-[11px] text-slate-500 truncate">
+                          {item.expression} = <strong className="text-slate-900">{formatCalcNumber(item.result)}</strong>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertCalcItemToNote(item, true)}
+                        className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer"
+                        title="Masukkan ke catatan aktif"
+                      >
+                        + Note
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-600">Total Riwayat</span>
+                  <span className="font-mono font-black text-emerald-700">{formatRupiah(historyTotal)}</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

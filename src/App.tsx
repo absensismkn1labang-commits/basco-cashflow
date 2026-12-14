@@ -76,6 +76,7 @@ const SnackFoodStockPage = lazyWithRetry(() => import("./components/SnackFoodSto
 const BaristaSchedulePage = lazyWithRetry(() => import("./components/BaristaSchedulePage"));
 const JatahAbsensiReportPage = lazyWithRetry(() => import("./components/JatahAbsensiReportPage"));
 const CalendarNotesPage = lazyWithRetry(() => import("./components/CalendarNotesPage"));
+const NotesCalculatorPage = lazyWithRetry(() => import("./components/NotesCalculatorPage"));
 const DebtTrackerPage = lazyWithRetry(() => import("./components/DebtTrackerPage"));
 const ShoppingReportPage = lazyWithRetry(() => import("./components/ShoppingReportPage"));
 const BackupRestoreModal = lazyWithRetry(() => import("./components/BackupRestoreModal"));
@@ -729,6 +730,7 @@ export default function App() {
       dashboard: userRole === "manager" ? "Dashboard Pencatatan Harian" : "Dasbor Utama & Arus Kas",
       employee_tasks: userRole === "barista" ? "Tugas & SOP Barista" : userRole === "manager" ? "Tugas Karyawan" : "Pencatatan Tugas Karyawan",
       calendar_notes: "Catatan & Agenda Kalender",
+      notes_calculator: "Notes & Kalkulator",
       barista_schedule: userRole === "barista" ? "Jadwal Shift & Slip Gaji" : "Jadwal Operasional",
       jatah_absensi: "Laporan Jatah & Absensi Staf (Read-Only)",
       omset_cogs: userRole === "barista" ? "Pencatatan Penjualan & Jatah Harian" : userRole === "manager" ? "Penjualan Menu" : "Analisis COGS & Sales",
@@ -2289,6 +2291,11 @@ export default function App() {
       subtitle:
         "Kalender kegiatan cafe, checklist operasional, audit, dan pengingat H-1 otomatis",
     },
+    notes_calculator: {
+      title: "Notes & Kalkulator",
+      subtitle:
+        "Catatan cepat lengkap dengan kalkulator & sinkronisasi otomatis ke Google Sheets",
+    },
     barista_schedule: {
       title:
         userRole === "barista"
@@ -2842,6 +2849,11 @@ export default function App() {
               isManagerMode={Boolean(
                 !spreadsheetId || spreadsheetId.startsWith("local_"),
               )}
+            />
+          ) : activeTab === "notes_calculator" ? (
+            <NotesCalculatorPage
+              spreadsheetId={spreadsheetId}
+              token={token}
             />
           ) : activeTab === "categories" ? (
             <CategoryExpenses

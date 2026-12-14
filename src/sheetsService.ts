@@ -3,6 +3,7 @@ import { CalendarNoteActivity, ActivityCategory, ActivityPriority } from './type
 import { ShoppingIngredientItem, ShoppingUrgency, ShoppingStatus } from './types/shoppingList';
 import { EmployeeTask } from './types/employeeTask';
 import { SnackFoodItem, SnackFoodLog, SnackFoodStoreState, SnackFoodCategory, SnackFoodLogType } from './utils/snackFoodData';
+import { NoteItem, NoteCategory, NoteColor, NoteCalcItem, NotesCalculatorStoreState, getNoteCalcTotal } from './utils/notesCalculatorData';
 import { parseDateString } from './utils';
 import { saveCloudSlot, loadCloudSlot, pushDailySalesToCloud, pullDailySalesFromCloud } from './utils/cloudSync';
 import { DEFAULT_DEBTS, getStoredDebts, saveStoredDebts, CATEGORY_LABELS, DEBT_TYPE_LABELS } from './utils/debtUtils';
@@ -4975,4 +4976,137 @@ export async function fetchFormResponses2StockFromSheet(
     console.warn('Gagal membaca Form Responses 2:', err);
     return null;
   }
+}
+
+// =========================================================================
+// NOTES & KALKULATOR — GOOGLE SHEETS & CLOUD SYNC
+// =========================================================================
+export const NOTES_CALCULATOR_SHEET_TAB = 'Notes & Kalkulator';
+
+export async function fetchNotesCalculatorFromSheet(
+  spreadsheetId: string,
+  accessToken: string
+): Promise<NotesCalculatorStoreState | null> {
+  try {
+    const cloudSlot = await loadCloudSlot<NotesCalculatorStoreState>('notes_calculator');
+    if (cloudSlot?.notes && Array.isArray(cloudSlot.notes) && cloudSlot.notes.length > 0) {
+      return cloudSlot;
+    }
+
+    if (!spreadsheetId) return null;
+
+    const rows = await fetchSheetRowsWithFallback(
+      spreadsheetId,
+      NOTES_CALCULATOR_SHEET_TAB,
+      `'${NOTES_CALCULATOR_SHEET_TAB}'!A1:J1000`,
+      accessToken
+    );
+
+    if (!rows || rows.length <= 1) return null;
+
+    const validCats: NoteCategory[] = ['Umum', 'Belanja', 'Keuangan', 'Resep / HPP', 'Operasional', 'Ide'];
+    const validColors: NoteColor[] = ['white', 'amber', 'emerald', 'sky', 'rose', 'violet'];
+    const notes: NoteItem[] = [];
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || (!r[1] && !r[5])) continue;
+      let calcItems: NoteCalcItem[] = [];
+      if (r[6]) {
+        try {
+          const parsed = JSON.parse(String(r[6]));
+          if (Array.isArray(parsed)) calcItems = parsed;
+        } catch {}
+      }
+      const cat = validCats.includes(String(r[2]) as NoteCategory) ? (String(r[2]) as NoteCategory) : 'Umum';
+      const color = validColors.includes(String(r[3]) as NoteColor) ? (String(r[3]) as NoteColor) : 'white';
+      const isPinned = String(r[4] || '').toLowerCase() === 'ya' || String(r[4] || '').toLowerCase() === 'true' || r[4] === '1';
+
+      notes.push({
+        id: (r[0] || `note-${i}`).trim(),
+        title: String(r[1] || 'Tanpa Judul').trim(),
+        category: cat,
+        color,
+        isPinned,
+        content: String(r[5] || ''),
+        calcItems,
+        createdAt: String(r[8] || new Date().toISOString().slice(0, 16).replace('T', ' ')),
+        updatedAt: String(r[9] || new Date().toISOString().slice(0, 16).replace('T', ' ')),
+      });
+    }
+
+    return {
+      notes,
+      updatedAt: Date.now(),
+    };
+  } catch (err) {
+    console.warn('Gagal mengambil Notes & Kalkulator dari Sheet/Cloud:', err);
+    return null;
+  }
+}
+
+export async function saveNotesCalculatorToSheet(
+  spreadsheetId: string,
+  state: NotesCalculatorStoreState,
+  accessToken: string
+): Promise<{ cloudOk: boolean; sheetOk: boolean }> {
+  let cloudOk = false;
+  let sheetOk = false;
+
+  try {
+    cloudOk = await saveCloudSlot('notes_calculator', state);
+  } catch {}
+
+  if (!spreadsheetId || !accessToken || accessToken.endsWith('-local-token')) {
+    return { cloudOk, sheetOk };
+  }
+
+  try {
+    await createCustomSheetTab(spreadsheetId, NOTES_CALCULATOR_SHEET_TAB, accessToken);
+    const headers = [
+      'ID',
+      'Judul Catatan',
+      'Kategori',
+      'Warna',
+      'Pin',
+      'Isi Catatan',
+      'Rincian Kalkulator (JSON)',
+      'Total Hitungan (Rp)',
+      'Dibuat',
+      'Diperbarui',
+    ];
+    const dataRows = state.notes.map((n) => [
+      n.id,
+      n.title,
+      n.category,
+      n.color,
+      n.isPinned ? 'Ya' : 'Tidak',
+      n.content,
+      n.calcItems && n.calcItems.length > 0 ? JSON.stringify(n.calcItems) : '',
+      getNoteCalcTotal(n),
+      n.createdAt,
+      n.updatedAt,
+    ]);
+
+    const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${NOTES_CALCULATOR_SHEET_TAB}'!A1:J1000`)}:clear`;
+    await fetch(clearUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    const putUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${NOTES_CALCULATOR_SHEET_TAB}'!A1`)}?valueInputOption=USER_ENTERED`;
+    const res = await fetch(putUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ values: [headers, ...dataRows] }),
+    });
+    sheetOk = res.ok;
+  } catch (err) {
+    console.warn('Gagal menyimpan Notes & Kalkulator ke Google Sheets:', err);
+  }
+
+  return { cloudOk, sheetOk };
 }

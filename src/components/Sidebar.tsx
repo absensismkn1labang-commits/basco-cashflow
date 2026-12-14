@@ -30,7 +30,8 @@ import {
   UserCheck,
   History,
   Database,
-  Package
+  Package,
+  StickyNote
 } from 'lucide-react';
 import { logout } from '../firebase';
 import { CALENDAR_NOTES_STORAGE_KEY, DEFAULT_CALENDAR_ACTIVITIES, computeH1Alerts } from '../utils/calendarNotesData';
@@ -40,7 +41,7 @@ import { SNACK_FOOD_STORAGE_KEY, DEFAULT_SNACK_FOOD_ITEMS, computeSnackFoodAlert
 import { AppRole } from '../types';
 import { fetchMySqlStatus, retryMySqlConnection, MySqlStatusInfo } from '../utils/mysqlSync';
 
-export type TabType = 'dashboard' | 'employee_tasks' | 'calendar_notes' | 'barista_schedule' | 'jatah_absensi' | 'omset_cogs' | 'cogs' | 'snack_food_stock' | 'shopping_report' | 'categories' | 'fixed_cost' | 'debt_tracker' | 'ai_chat' | 'usage_history';
+export type TabType = 'dashboard' | 'employee_tasks' | 'calendar_notes' | 'notes_calculator' | 'barista_schedule' | 'jatah_absensi' | 'omset_cogs' | 'cogs' | 'snack_food_stock' | 'shopping_report' | 'categories' | 'fixed_cost' | 'debt_tracker' | 'ai_chat' | 'usage_history';
 
 interface SidebarProps {
   user: User;
@@ -325,6 +326,12 @@ export default function Sidebar({
             badge: h1AlertCount > 0 ? `${h1AlertCount} H-1` : undefined,
             badgeColor: h1AlertCount > 0 ? ('rose' as const) : undefined,
             description: 'Agenda, catatan & notifikasi H-1'
+          },
+          { 
+            id: 'notes_calculator' as TabType, 
+            label: 'Notes & Kalkulator', 
+            icon: StickyNote,
+            description: 'Catatan cepat & kalkulator Sheet'
           },
           { 
             id: 'barista_schedule' as TabType, 
