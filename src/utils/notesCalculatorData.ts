@@ -8,9 +8,13 @@ export type NoteCategory =
 
 export type NoteColor = 'white' | 'amber' | 'emerald' | 'sky' | 'rose' | 'violet';
 
+export type CalcOperator = '+' | '-' | '×' | '÷';
+
 export interface NoteCalcItem {
   id: string;
   label: string;
+  operator?: CalcOperator;
+  amount?: number;
   expression: string;
   result: number;
 }
@@ -219,5 +223,51 @@ export function formatCalcNumber(num: number): string {
 
 export function getNoteCalcTotal(note: NoteItem): number {
   if (!Array.isArray(note.calcItems) || note.calcItems.length === 0) return 0;
+  // If items have explicit vertical-tape operators, compute sequentially top-to-bottom
+  const hasTapeOps = note.calcItems.some((it) => it.operator !== undefined);
+  if (hasTapeOps) {
+    return computeVerticalTapeTotal(note.calcItems);
+  }
   return note.calcItems.reduce((sum, item) => sum + (Number(item.result) || 0), 0);
+}
+
+/**
+ * Computes sequential top-to-bottom total like CalcTape / Scratchpad adding machine.
+ */
+export function computeVerticalTapeTotal(items: NoteCalcItem[]): number {
+  let total = 0;
+  items.forEach((item, idx) => {
+    const op: CalcOperator = item.operator || (item.result < 0 ? '-' : '+');
+    const val = item.amount !== undefined ? Math.abs(Number(item.amount) || 0) : Math.abs(Number(item.result) || 0);
+    if (idx === 0) {
+      total = op === '-' ? -val : val;
+    } else if (op === '+') {
+      total += val;
+    } else if (op === '-') {
+      total -= val;
+    } else if (op === '×') {
+      total *= val;
+    } else if (op === '÷') {
+      total = val !== 0 ? total / val : total;
+    }
+  });
+  return Math.round(total * 10000) / 10000;
+}
+
+/**
+ * Parses Indonesian-friendly number input (e.g. "1.479" -> 1479, "12,5" -> 12.5).
+ */
+export function parseTapeNumber(raw: string): number {
+  const cleaned = raw.replace(/Rp\.?/gi, '').replace(/\s+/g, '').trim();
+  if (!cleaned) return NaN;
+  // If string has dots in thousand-group pattern (e.g. 1.479 or 1.250.000), strip dots
+  let normalized = cleaned;
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (normalized.includes(',') && !normalized.includes('.')) {
+    normalized = normalized.replace(',', '.');
+  } else {
+    normalized = normalized.replace(/,/g, '');
+  }
+  return Number(normalized);
 }

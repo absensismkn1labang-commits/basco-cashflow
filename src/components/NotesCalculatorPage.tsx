@@ -15,11 +15,11 @@ import {
   FileSpreadsheet,
   Delete,
   CornerDownLeft,
-  Sparkles,
   ListPlus,
   X,
   CheckCircle2,
   AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 import { formatRupiah } from '../utils';
 import {
@@ -27,14 +27,16 @@ import {
   NoteCategory,
   NoteColor,
   NoteCalcItem,
+  CalcOperator,
   NotesCalculatorStoreState,
   NOTES_CALCULATOR_STORAGE_KEY,
   NOTE_CATEGORIES,
   NOTE_COLOR_STYLES,
   NOTE_CATEGORY_BADGES,
-  evaluateMathExpression,
   formatCalcNumber,
   getNoteCalcTotal,
+  computeVerticalTapeTotal,
+  parseTapeNumber,
 } from '../utils/notesCalculatorData';
 import {
   fetchNotesCalculatorFromSheet,
@@ -66,6 +68,8 @@ const createEmptyNote = (): NoteItem => {
     updatedAt: now,
   };
 };
+
+const OP_CYCLE: CalcOperator[] = ['+', '-', '×', '÷'];
 
 export default function NotesCalculatorPage({
   spreadsheetId,
@@ -109,13 +113,17 @@ export default function NotesCalculatorPage({
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Calculator state
-  const [calcExpr, setCalcExpr] = useState('');
-  const [calcLabel, setCalcLabel] = useState('');
-  const [calcError, setCalcError] = useState<string | null>(null);
-  const [calcHistory, setCalcHistory] = useState<NoteCalcItem[]>([]);
-  const [copiedCalc, setCopiedCalc] = useState(false);
+  // Vertical Scratchpad Calculator state (works standalone OR synced to active note)
+  const [standaloneTape, setStandaloneTape] = useState<NoteCalcItem[]>([]);
+  const [nextOp, setNextOp] = useState<CalcOperator>('+');
+  const [inputNum, setInputNum] = useState('');
+  const [inputLabel, setInputLabel] = useState('');
+  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [editingLineVal, setEditingLineVal] = useState('');
+  const [copiedTotal, setCopiedTotal] = useState(false);
+  const [showKeypad, setShowKeypad] = useState(true);
 
+  const calcInputRef = useRef<HTMLInputElement>(null);
   const syncTimeoutRef = useRef<any>(null);
   const latestStateRef = useRef(storeState);
   latestStateRef.current = storeState;
@@ -170,7 +178,6 @@ export default function NotesCalculatorPage({
           const localTs = latestStateRef.current.updatedAt || 0;
           const remoteTs = remote.updatedAt || 0;
           if (!manual && localTs > remoteTs && latestStateRef.current.notes.length > 0) {
-            // Local is newer -> push up
             await saveNotesCalculatorToSheet(spreadsheetId || '', latestStateRef.current, token || '');
           } else {
             setStoreState(remote);
@@ -221,7 +228,7 @@ export default function NotesCalculatorPage({
     }
   };
 
-  // Filtered & sorted notes (Pinned first, then newest updated)
+  // Filtered & sorted notes
   const filteredNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...storeState.notes]
@@ -249,9 +256,36 @@ export default function NotesCalculatorPage({
     [storeState.notes, selectedNoteId]
   );
 
+  // Active tape lines: directly bound to activeNote.calcItems when a note is selected!
+  const tapeLines: NoteCalcItem[] = activeNote ? (activeNote.calcItems || []) : standaloneTape;
+
+  const setTapeLines = useCallback(
+    (updater: (prev: NoteCalcItem[]) => NoteCalcItem[]) => {
+      if (activeNote) {
+        const nextItems = updater(activeNote.calcItems || []);
+        const now = getNowStamp();
+        updateStore((prev) => ({
+          ...prev,
+          notes: prev.notes.map((n) =>
+            n.id === activeNote.id ? { ...n, calcItems: nextItems, updatedAt: now } : n
+          ),
+        }));
+      } else {
+        setStandaloneTape(updater);
+      }
+    },
+    [activeNote, updateStore]
+  );
+
+  const tapeTotal = useMemo(() => computeVerticalTapeTotal(tapeLines), [tapeLines]);
+
   // Note CRUD
   const handleCreateNote = () => {
     const fresh = createEmptyNote();
+    if (!activeNote && standaloneTape.length > 0) {
+      fresh.calcItems = standaloneTape;
+      setStandaloneTape([]);
+    }
     updateStore((prev) => ({ ...prev, notes: [fresh, ...prev.notes] }), true);
     setSelectedNoteId(fresh.id);
   };
@@ -298,159 +332,186 @@ export default function NotesCalculatorPage({
     showToast('Catatan dihapus.');
   };
 
+  const formatTapeAsText = (lines: NoteCalcItem[]) => {
+    const formatted = lines.map((l, idx) => {
+      const op: CalcOperator = l.operator || (l.result < 0 ? '-' : '+');
+      const val = l.amount !== undefined ? Math.abs(l.amount) : Math.abs(l.result);
+      return `${idx + 1}. ${op} ${formatCalcNumber(val)}${l.label ? `  (${l.label})` : ''}`;
+    });
+    const total = computeVerticalTapeTotal(lines);
+    const totalSign = total < 0 ? '-' : '+';
+    return `${formatted.join('\n')}\n================\n${totalSign} ${formatCalcNumber(Math.abs(total))}`;
+  };
+
   const handleCopyNoteText = (note: NoteItem) => {
-    const lines: string[] = [];
-    if (note.title) lines.push(note.title);
-    if (note.content) lines.push(note.content);
+    const parts: string[] = [];
+    if (note.title) parts.push(note.title);
+    if (note.content) parts.push(note.content);
     if (note.calcItems && note.calcItems.length > 0) {
-      lines.push('\n--- Rincian Hitungan ---');
-      note.calcItems.forEach((c) => {
-        lines.push(`${c.label ? `${c.label}: ` : ''}${c.expression} = ${formatCalcNumber(c.result)}`);
-      });
-      lines.push(`TOTAL: ${formatRupiah(getNoteCalcTotal(note))}`);
+      parts.push('\n' + formatTapeAsText(note.calcItems));
     }
-    navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
+    navigator.clipboard?.writeText(parts.join('\n')).catch(() => {});
     setCopiedId(note.id);
     setTimeout(() => setCopiedId(null), 1800);
-    showToast('Isi catatan disalin ke clipboard.');
+    showToast('Isi catatan & hitungan disalin ke clipboard.');
   };
 
-  const handleDeleteCalcItemFromNote = (calcItemId: string) => {
-    if (!activeNote) return;
-    const nextCalc = (activeNote.calcItems || []).filter((c) => c.id !== calcItemId);
-    handleUpdateActiveNote({ calcItems: nextCalc });
-  };
-
-  // Calculator live preview
-  const liveEval = useMemo(() => {
-    if (!calcExpr.trim()) return null;
-    return evaluateMathExpression(calcExpr);
-  }, [calcExpr]);
-
-  const appendCalcToken = (tok: string) => {
-    setCalcError(null);
-    setCalcExpr((prev) => prev + tok);
-  };
-
-  const handleCalcBackspace = () => {
-    setCalcError(null);
-    setCalcExpr((prev) => prev.slice(0, -1));
-  };
-
-  const handleCalcClear = () => {
-    setCalcError(null);
-    setCalcExpr('');
-  };
-
-  const handleCalcEquals = () => {
-    if (!calcExpr.trim()) return;
-    const res = evaluateMathExpression(calcExpr);
-    if (!res.valid) {
-      setCalcError(res.error || 'Format hitungan salah');
+  // Vertical Scratchpad Calculator actions
+  const commitTapeLine = (overrideOp?: CalcOperator, nextOpAfter?: CalcOperator) => {
+    const raw = inputNum.trim();
+    if (!raw) {
+      if (overrideOp) setNextOp(overrideOp);
       return;
     }
-    setCalcError(null);
-    const entry: NoteCalcItem = {
-      id: `calc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      label: calcLabel.trim(),
-      expression: calcExpr.trim(),
-      result: res.value,
+
+    let opToUse: CalcOperator = overrideOp || nextOp;
+    let numStr = raw;
+    if (numStr.startsWith('+')) {
+      opToUse = '+';
+      numStr = numStr.slice(1);
+    } else if (numStr.startsWith('-')) {
+      opToUse = '-';
+      numStr = numStr.slice(1);
+    } else if (numStr.startsWith('*') || numStr.startsWith('×') || numStr.startsWith('x')) {
+      opToUse = '×';
+      numStr = numStr.slice(1);
+    } else if (numStr.startsWith('/') || numStr.startsWith('÷')) {
+      opToUse = '÷';
+      numStr = numStr.slice(1);
+    }
+
+    const parsed = parseTapeNumber(numStr);
+    if (isNaN(parsed)) return;
+
+    const absVal = Math.abs(parsed);
+    const newLine: NoteCalcItem = {
+      id: `tape-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      label: inputLabel.trim(),
+      operator: opToUse,
+      amount: absVal,
+      expression: `${opToUse} ${formatCalcNumber(absVal)}`,
+      result: opToUse === '-' ? -absVal : absVal,
     };
-    setCalcHistory((prev) => [entry, ...prev].slice(0, 30));
-    setCalcExpr(String(res.value));
-    setCalcLabel('');
+
+    setTapeLines((prev) => [...prev, newLine]);
+    setInputNum('');
+    setInputLabel('');
+    if (nextOpAfter) setNextOp(nextOpAfter);
+    calcInputRef.current?.focus();
   };
 
-  const handleApplyPpn11 = () => {
-    if (!calcExpr.trim()) return;
-    const res = evaluateMathExpression(calcExpr);
-    if (!res.valid) {
-      setCalcError(res.error || 'Format hitungan salah');
-      return;
+  const handleTapeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitTapeLine();
+    } else if (e.key === '+' && inputNum.trim().length > 0) {
+      e.preventDefault();
+      commitTapeLine(undefined, '+');
+    } else if (e.key === '-' && inputNum.trim().length > 0) {
+      e.preventDefault();
+      commitTapeLine(undefined, '-');
+    } else if ((e.key === '*' || e.key === 'x' || e.key === 'X') && inputNum.trim().length > 0) {
+      e.preventDefault();
+      commitTapeLine(undefined, '×');
+    } else if (e.key === '/' && inputNum.trim().length > 0) {
+      e.preventDefault();
+      commitTapeLine(undefined, '÷');
+    } else if (e.key === '+' && !inputNum.trim()) {
+      e.preventDefault();
+      setNextOp('+');
+    } else if (e.key === '-' && !inputNum.trim()) {
+      e.preventDefault();
+      setNextOp('-');
+    } else if ((e.key === '*' || e.key === 'x' || e.key === 'X') && !inputNum.trim()) {
+      e.preventDefault();
+      setNextOp('×');
+    } else if (e.key === '/' && !inputNum.trim()) {
+      e.preventDefault();
+      setNextOp('÷');
+    } else if (e.key === 'Escape') {
+      setInputNum('');
+      setInputLabel('');
     }
-    setCalcExpr(`(${calcExpr.trim()})+11%`);
-    setCalcError(null);
   };
 
-  const insertCalcItemToNote = (item: NoteCalcItem, alsoAppendText = true) => {
-    const lineText = `${item.label ? `${item.label}: ` : ''}${item.expression} = ${formatCalcNumber(item.result)}`;
-    if (!activeNote) {
-      // Auto-create a new note if none selected
-      const fresh = createEmptyNote();
-      fresh.title = item.label || `Catatan Hitungan ${new Date().toLocaleDateString('id-ID')}`;
-      fresh.content = alsoAppendText ? lineText : '';
-      fresh.category = 'Keuangan';
-      fresh.calcItems = [item];
-      updateStore((prev) => ({ ...prev, notes: [fresh, ...prev.notes] }), true);
-      setSelectedNoteId(fresh.id);
-      showToast('Catatan baru dibuat & hasil hitungan dimasukkan!');
-      return;
-    }
-
-    const nextCalcItems = [...(activeNote.calcItems || []), item];
-    const nextContent = alsoAppendText
-      ? activeNote.content
-        ? `${activeNote.content}\n${lineText}`
-        : lineText
-      : activeNote.content;
-
-    handleUpdateActiveNote({
-      calcItems: nextCalcItems,
-      content: nextContent,
-    });
-    showToast('Hasil hitungan dimasukkan ke catatan!');
-  };
-
-  const handleInsertCurrentCalcToNote = () => {
-    if (!calcExpr.trim()) return;
-    const res = evaluateMathExpression(calcExpr);
-    if (!res.valid) {
-      setCalcError(res.error || 'Format hitungan salah');
-      return;
-    }
-    const item: NoteCalcItem = {
-      id: `calc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      label: calcLabel.trim(),
-      expression: calcExpr.trim(),
-      result: res.value,
-    };
-    setCalcHistory((prev) => [item, ...prev].slice(0, 30));
-    insertCalcItemToNote(item, true);
-    setCalcLabel('');
-  };
-
-  const handleInsertAllHistoryToNote = () => {
-    if (calcHistory.length === 0) return;
-    const itemsChronological = [...calcHistory].reverse();
-    const lines = itemsChronological.map(
-      (it) => `${it.label ? `${it.label}: ` : ''}${it.expression} = ${formatCalcNumber(it.result)}`
+  const handleCycleLineOperator = (lineId: string) => {
+    setTapeLines((prev) =>
+      prev.map((l) => {
+        if (l.id !== lineId) return l;
+        const curOp: CalcOperator = l.operator || (l.result < 0 ? '-' : '+');
+        const nextOperator = OP_CYCLE[(OP_CYCLE.indexOf(curOp) + 1) % OP_CYCLE.length];
+        const absVal = l.amount !== undefined ? Math.abs(l.amount) : Math.abs(l.result);
+        return {
+          ...l,
+          operator: nextOperator,
+          amount: absVal,
+          expression: `${nextOperator} ${formatCalcNumber(absVal)}`,
+          result: nextOperator === '-' ? -absVal : absVal,
+        };
+      })
     );
-    const total = itemsChronological.reduce((s, it) => s + it.result, 0);
-    const block = `${lines.join('\n')}\nTotal: ${formatRupiah(total)}`;
+  };
 
+  const handleSaveEditedLine = (lineId: string) => {
+    const parsed = parseTapeNumber(editingLineVal);
+    if (!isNaN(parsed)) {
+      const absVal = Math.abs(parsed);
+      setTapeLines((prev) =>
+        prev.map((l) => {
+          if (l.id !== lineId) return l;
+          const op: CalcOperator = l.operator || (l.result < 0 ? '-' : '+');
+          return {
+            ...l,
+            operator: op,
+            amount: absVal,
+            expression: `${op} ${formatCalcNumber(absVal)}`,
+            result: op === '-' ? -absVal : absVal,
+          };
+        })
+      );
+    }
+    setEditingLineId(null);
+  };
+
+  const handleDeleteTapeLine = (lineId: string) => {
+    setTapeLines((prev) => prev.filter((l) => l.id !== lineId));
+  };
+
+  const handleClearTape = () => {
+    if (tapeLines.length === 0) return;
+    if (!window.confirm('Kosongkan semua baris di kalkulator kertas ini?')) return;
+    setTapeLines(() => []);
+    setNextOp('+');
+    setInputNum('');
+    setInputLabel('');
+  };
+
+  const handleCopyTotal = () => {
+    navigator.clipboard?.writeText(formatCalcNumber(tapeTotal)).catch(() => {});
+    setCopiedTotal(true);
+    setTimeout(() => setCopiedTotal(false), 1500);
+    showToast(`Total (${formatCalcNumber(tapeTotal)}) disalin!`);
+  };
+
+  const handleInsertTapeIntoNoteText = () => {
+    if (tapeLines.length === 0) return;
+    const textBlock = formatTapeAsText(tapeLines);
     if (!activeNote) {
       const fresh = createEmptyNote();
-      fresh.title = `Rekap Hitungan ${new Date().toLocaleDateString('id-ID')}`;
+      fresh.title = `Hitungan ${new Date().toLocaleDateString('id-ID')}`;
       fresh.category = 'Keuangan';
-      fresh.content = block;
-      fresh.calcItems = itemsChronological;
+      fresh.content = textBlock;
+      fresh.calcItems = tapeLines;
       updateStore((prev) => ({ ...prev, notes: [fresh, ...prev.notes] }), true);
       setSelectedNoteId(fresh.id);
+      setStandaloneTape([]);
+      showToast('Catatan baru dibuat & hitungan kertas disimpan!');
     } else {
       handleUpdateActiveNote({
-        calcItems: [...(activeNote.calcItems || []), ...itemsChronological],
-        content: activeNote.content ? `${activeNote.content}\n${block}` : block,
+        content: activeNote.content ? `${activeNote.content}\n\n${textBlock}` : textBlock,
       });
+      showToast('Rincian hitungan kertas disalin ke isi catatan!');
     }
-    showToast(`${itemsChronological.length} riwayat hitungan dimasukkan ke catatan!`);
-  };
-
-  const handleCopyCalcResult = () => {
-    const val = liveEval?.valid ? liveEval.value : Number(calcExpr);
-    if (!Number.isFinite(val)) return;
-    navigator.clipboard?.writeText(formatCalcNumber(val)).catch(() => {});
-    setCopiedCalc(true);
-    setTimeout(() => setCopiedCalc(false), 1500);
   };
 
   const handleExportExcel = () => {
@@ -462,9 +523,9 @@ export default function NotesCalculatorPage({
       Pin: n.isPinned ? 'Ya' : 'Tidak',
       'Isi Catatan': n.content,
       'Rincian Hitungan': (n.calcItems || [])
-        .map((c) => `${c.label ? `${c.label}: ` : ''}${c.expression} = ${formatCalcNumber(c.result)}`)
+        .map((c) => `${c.operator || '+'} ${formatCalcNumber(c.amount ?? Math.abs(c.result))}${c.label ? ` (${c.label})` : ''}`)
         .join(' | '),
-      'Total Hitungan (Rp)': getNoteCalcTotal(n),
+      'Total Hitungan': getNoteCalcTotal(n),
       Dibuat: n.createdAt,
       Diperbarui: n.updatedAt,
     }));
@@ -472,11 +533,6 @@ export default function NotesCalculatorPage({
     XLSX.utils.book_append_sheet(wb, ws, 'Notes & Kalkulator');
     XLSX.writeFile(wb, `Notes-Kalkulator-Basco-${new Date().toISOString().split('T')[0]}.xlsx`);
   };
-
-  const historyTotal = useMemo(
-    () => calcHistory.reduce((s, item) => s + (Number(item.result) || 0), 0),
-    [calcHistory]
-  );
 
   return (
     <div className="space-y-4">
@@ -517,7 +573,7 @@ export default function NotesCalculatorPage({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Catat belanja, resep, evaluasi, dan hitung cepat langsung tersimpan otomatis ke Google Sheets &amp; Cloud.
+              Catatan cepat &amp; kalkulator kertas ke bawah (Scratchpad) yang otomatis tersimpan ke Google Sheets &amp; Cloud.
             </p>
           </div>
         </div>
@@ -560,11 +616,10 @@ export default function NotesCalculatorPage({
         </div>
       </div>
 
-      {/* Main 2-Column Workspace: Left Notes + Right Calculator */}
+      {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN (7/12): Notes List + Active Note Editor */}
+        {/* LEFT COLUMN (7/12): Active Note Editor & Notes List */}
         <div className="lg:col-span-7 xl:col-span-8 space-y-4">
-          {/* Active Note Editor */}
           {activeNote ? (
             <div
               className={`rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3 transition ${NOTE_COLOR_STYLES[activeNote.color].cardBg} ${NOTE_COLOR_STYLES[activeNote.color].border}`}
@@ -584,7 +639,6 @@ export default function NotesCalculatorPage({
                     ))}
                   </select>
 
-                  {/* Color Dots */}
                   <div className="flex items-center gap-1.5 bg-white/80 px-2 py-1 rounded-lg border border-slate-200/80">
                     {(Object.keys(NOTE_COLOR_STYLES) as NoteColor[]).map((col) => (
                       <button
@@ -636,63 +690,23 @@ export default function NotesCalculatorPage({
                 </div>
               </div>
 
-              {/* Title Input */}
               <input
                 type="text"
                 value={activeNote.title}
                 onChange={(e) => handleUpdateActiveNote({ title: e.target.value })}
-                placeholder="Judul catatan... (misal: Rencana Belanja Mingguan, Hitung Promo, dll)"
+                placeholder="Judul catatan... (misal: Belanja Mingguan, Hitung Kasir, dll)"
                 className="w-full bg-transparent text-base sm:text-lg font-black text-slate-900 placeholder:text-slate-400 focus:outline-none"
               />
 
-              {/* Content Textarea */}
               <textarea
                 value={activeNote.content}
                 onChange={(e) => handleUpdateActiveNote({ content: e.target.value })}
-                rows={7}
-                placeholder="Tulis catatan Anda di sini... Anda juga bisa mengirim hasil hitungan dari Kalkulator di samping langsung masuk ke catatan ini."
+                rows={8}
+                placeholder="Tulis catatan Anda di sini... Hitungan pada Kalkulator Kertas di sebelah kanan otomatis tersimpan bersama catatan ini."
                 className="w-full bg-white/75 border border-slate-200/80 rounded-xl p-3 text-xs sm:text-sm text-slate-800 leading-relaxed focus:bg-white focus:outline-none focus:border-amber-500 resize-y"
               />
 
-              {/* Attached Calculator Items in this Note */}
-              {activeNote.calcItems && activeNote.calcItems.length > 0 && (
-                <div className="bg-white/90 border border-slate-200 rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                      <Calculator className="h-3.5 w-3.5 text-amber-600" />
-                      Rincian Hitungan Tersimpan ({activeNote.calcItems.length})
-                    </span>
-                    <span className="text-xs font-black font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">
-                      Total: {formatRupiah(getNoteCalcTotal(activeNote))}
-                    </span>
-                  </div>
-                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
-                    {activeNote.calcItems.map((c) => (
-                      <div key={c.id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          {c.label && <span className="font-bold text-slate-800 mr-1.5">{c.label}:</span>}
-                          <span className="font-mono text-slate-500">{c.expression}</span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono font-black text-slate-900">
-                            = {formatCalcNumber(c.result)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCalcItemFromNote(c.id)}
-                            className="text-slate-300 hover:text-rose-500 cursor-pointer"
-                            title="Hapus baris hitungan"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-medium pt-1">
+              <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-medium pt-0.5">
                 <span>Dibuat: {activeNote.createdAt}</span>
                 <span>Diperbarui: {activeNote.updatedAt} (Auto-sync aktif)</span>
               </div>
@@ -703,7 +717,7 @@ export default function NotesCalculatorPage({
               <div>
                 <h3 className="text-sm font-black text-slate-800">Belum Ada Catatan Dipilih</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Klik <strong>+ Catatan Baru</strong> atau langsung kirim hasil dari Kalkulator di sebelah kanan.
+                  Klik <strong>+ Catatan Baru</strong> untuk mulai menulis, atau langsung hitung di Kalkulator Kertas di sebelah kanan.
                 </p>
               </div>
               <button
@@ -717,7 +731,7 @@ export default function NotesCalculatorPage({
             </div>
           )}
 
-          {/* Notes List Card */}
+          {/* Notes List */}
           <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[180px]">
@@ -817,9 +831,15 @@ export default function NotesCalculatorPage({
                           >
                             {note.category}
                           </span>
-                          {calcTotal > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-mono font-bold">
-                              {formatRupiah(calcTotal)}
+                          {(note.calcItems?.length || 0) > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono font-bold ${
+                                calcTotal < 0
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}
+                            >
+                              {calcTotal < 0 ? '-' : '+'} {formatCalcNumber(Math.abs(calcTotal))}
                             </span>
                           )}
                         </div>
@@ -835,217 +855,339 @@ export default function NotesCalculatorPage({
           </div>
         </div>
 
-        {/* RIGHT COLUMN (5/12): Smart Calculator & Calc Tape */}
-        <div className="lg:col-span-5 xl:col-span-4 space-y-4 lg:sticky lg:top-20">
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
+        {/* RIGHT COLUMN (5/12): Vertical Scratchpad Paper-Tape Calculator */}
+        <div className="lg:col-span-5 xl:col-span-4 space-y-3 lg:sticky lg:top-20">
+          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+            {/* Scratchpad Tab Header */}
+            <div className="bg-slate-100/90 border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-slate-900 text-amber-400 rounded-lg">
-                  <Calculator className="h-4 w-4" />
+                <div className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-800 shadow-2xs">
+                  <Calculator className="h-3.5 w-3.5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">Kalkulator Cepat</h3>
-                  <p className="text-[10.5px] text-slate-500">Bisa ketik langsung di keyboard atau klik tombol</p>
+                  <h3 className="text-xs font-black text-slate-900">Scratchpad (Kalkulator Kertas)</h3>
+                  <p className="text-[10px] text-slate-500">
+                    {activeNote
+                      ? `Terhubung ke: ${activeNote.title || 'Catatan Aktif'}`
+                      : 'Hitung ke bawah (ketik angka + Enter)'}
+                  </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyCalcResult}
-                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                title="Salin angka hasil"
-              >
-                {copiedCalc ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                <span>{copiedCalc ? 'Tersalin' : 'Salin'}</span>
-              </button>
-            </div>
-
-            {/* Calculator Display */}
-            <div className="bg-slate-900 rounded-2xl p-3.5 text-right space-y-1.5 border border-slate-800">
-              <input
-                type="text"
-                value={calcExpr}
-                onChange={(e) => {
-                  setCalcExpr(e.target.value);
-                  setCalcError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleCalcEquals();
-                  } else if (e.key === 'Escape') {
-                    handleCalcClear();
-                  }
-                }}
-                placeholder="0"
-                className="w-full bg-transparent text-right text-slate-200 font-mono text-base font-bold focus:outline-none placeholder:text-slate-600"
-              />
-              <div className="min-h-[28px] flex items-center justify-between gap-2 border-t border-slate-800 pt-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Hasil
-                </span>
-                {calcError ? (
-                  <span className="text-xs font-bold text-rose-400">{calcError}</span>
-                ) : liveEval?.valid ? (
-                  <span className="text-xl font-black font-mono text-amber-400 truncate">
-                    {formatCalcNumber(liveEval.value)}
-                  </span>
-                ) : (
-                  <span className="text-xl font-black font-mono text-slate-600">0</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowKeypad(!showKeypad)}
+                  className="px-2 py-1 text-[10px] font-bold bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 cursor-pointer"
+                >
+                  {showKeypad ? 'Tutup Keypad' : 'Keypad'}
+                </button>
+                {tapeLines.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearTape}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                    title="Kosongkan semua baris"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
                 )}
               </div>
             </div>
 
-            {/* Optional label for inserting to note */}
-            <input
-              type="text"
-              value={calcLabel}
-              onChange={(e) => setCalcLabel(e.target.value)}
-              placeholder="Keterangan hitungan (opsional, misal: Susu UHT 12x)"
-              className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-amber-500"
-            />
-
-            {/* Keypad */}
-            <div className="grid grid-cols-5 gap-1.5 text-xs font-black">
-              <button type="button" onClick={handleCalcClear} className="py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer">
-                C
-              </button>
-              <button type="button" onClick={handleCalcBackspace} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer" title="Hapus 1 karakter">
-                <Delete className="h-4 w-4" />
-              </button>
-              <button type="button" onClick={() => appendCalcToken('(')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
-                (
-              </button>
-              <button type="button" onClick={() => appendCalcToken(')')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
-                )
-              </button>
-              <button type="button" onClick={() => appendCalcToken('÷')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
-                ÷
-              </button>
-
-              {['7', '8', '9'].map((n) => (
-                <button key={n} type="button" onClick={() => appendCalcToken(n)} className="py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
-                  {n}
-                </button>
-              ))}
-              <button type="button" onClick={() => appendCalcToken('%')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
-                %
-              </button>
-              <button type="button" onClick={() => appendCalcToken('×')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
-                ×
-              </button>
-
-              {['4', '5', '6'].map((n) => (
-                <button key={n} type="button" onClick={() => appendCalcToken(n)} className="py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
-                  {n}
-                </button>
-              ))}
-              <button type="button" onClick={() => appendCalcToken('000')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer font-mono">
-                000
-              </button>
-              <button type="button" onClick={() => appendCalcToken('-')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
-                −
-              </button>
-
-              {['1', '2', '3'].map((n) => (
-                <button key={n} type="button" onClick={() => appendCalcToken(n)} className="py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
-                  {n}
-                </button>
-              ))}
-              <button type="button" onClick={() => appendCalcToken('.')} className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer text-sm">
-                .
-              </button>
-              <button type="button" onClick={() => appendCalcToken('+')} className="py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer text-sm">
-                +
-              </button>
-
-              <button type="button" onClick={() => appendCalcToken('0')} className="col-span-2 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
-                0
-              </button>
-              <button type="button" onClick={handleApplyPpn11} className="py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 cursor-pointer text-[10px]" title="Tambahkan PPN 11%">
-                +11%
-              </button>
-              <button type="button" onClick={handleCalcEquals} className="col-span-2 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer text-sm flex items-center justify-center gap-1">
-                <span>=</span>
-                <CornerDownLeft className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Insert into Note CTA */}
-            <button
-              type="button"
-              onClick={handleInsertCurrentCalcToNote}
-              disabled={!liveEval?.valid}
-              className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+            {/* Ruled Paper Tape Area (Matches Scratchpad screenshot) */}
+            <div
+              className="bg-[#f9faf7] font-mono text-sm min-h-[220px] max-h-[380px] overflow-y-auto"
+              style={{
+                backgroundImage:
+                  'repeating-linear-gradient(to bottom, transparent, transparent 35px, #e5e7eb 35px, #e5e7eb 36px)',
+              }}
             >
-              <ListPlus className="h-4 w-4" />
-              <span>Masukkan Hasil ke Catatan Aktif</span>
-            </button>
-          </div>
+              {/* Existing Tape Rows */}
+              {tapeLines.length === 0 ? (
+                <div className="flex items-center h-[72px] px-4 text-xs font-sans text-slate-400">
+                  Ketik angka di bawah lalu tekan <strong className="mx-1 text-slate-600">Enter</strong>, <strong className="mx-1 text-slate-600">+</strong>, atau <strong className="mx-1 text-rose-600">-</strong>
+                </div>
+              ) : (
+                <div>
+                  {tapeLines.map((line, idx) => {
+                    const op: CalcOperator = line.operator || (line.result < 0 ? '-' : '+');
+                    const absVal = line.amount !== undefined ? Math.abs(line.amount) : Math.abs(line.result);
+                    const isMinus = op === '-';
+                    const isEditing = editingLineId === line.id;
 
-          {/* Calculation Tape / History */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                Riwayat Hitungan ({calcHistory.length})
-              </span>
-              {calcHistory.length > 0 && (
-                <div className="flex items-center gap-1.5">
+                    return (
+                      <div
+                        key={line.id}
+                        className="group flex items-center h-[36px] hover:bg-amber-50/60 transition"
+                      >
+                        {/* Left Gutter: Line Number */}
+                        <div className="w-10 shrink-0 text-right pr-2.5 text-xs font-semibold text-indigo-400 select-none border-r-2 border-double border-emerald-500/50 h-full flex items-center justify-end">
+                          {idx + 1}
+                        </div>
+
+                        {/* Operator (Click to cycle +, -, ×, ÷) */}
+                        <button
+                          type="button"
+                          onClick={() => handleCycleLineOperator(line.id)}
+                          title="Klik untuk ubah tanda (+ / - / × / ÷)"
+                          className={`w-9 shrink-0 text-center font-black text-base cursor-pointer hover:scale-110 transition ${
+                            isMinus
+                              ? 'text-rose-600'
+                              : op === '+'
+                              ? 'text-slate-900'
+                              : 'text-indigo-600'
+                          }`}
+                        >
+                          {op}
+                        </button>
+
+                        {/* Number (Click to edit inline) */}
+                        <div className="flex-1 min-w-0 flex items-center justify-end pr-2 gap-2">
+                          {line.label && !isEditing && (
+                            <span className="text-[11px] font-sans text-slate-400 truncate max-w-[110px]" title={line.label}>
+                              {line.label}
+                            </span>
+                          )}
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingLineVal}
+                              onChange={(e) => setEditingLineVal(e.target.value)}
+                              onBlur={() => handleSaveEditedLine(line.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveEditedLine(line.id);
+                                if (e.key === 'Escape') setEditingLineId(null);
+                              }}
+                              className="w-28 text-right bg-white border border-amber-400 rounded px-1.5 py-0.5 text-sm font-bold text-slate-900 focus:outline-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLineId(line.id);
+                                setEditingLineVal(String(absVal));
+                              }}
+                              title="Klik untuk ubah angka"
+                              className={`text-right font-bold text-[15px] tracking-wide cursor-pointer hover:underline ${
+                                isMinus ? 'text-rose-600' : 'text-slate-900'
+                              }`}
+                            >
+                              {formatCalcNumber(absVal)}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Remove line button */}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTapeLine(line.id)}
+                          className="w-7 shrink-0 flex items-center justify-center text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                          title="Hapus baris"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Active Input Line (Next row on the paper) */}
+              <div className="flex items-center h-[36px] bg-amber-50/40 border-t border-amber-200/50">
+                <div className="w-10 shrink-0 text-right pr-2.5 text-xs font-bold text-amber-600 select-none border-r-2 border-double border-emerald-500/50 h-full flex items-center justify-end">
+                  {tapeLines.length + 1}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNextOp(OP_CYCLE[(OP_CYCLE.indexOf(nextOp) + 1) % OP_CYCLE.length])}
+                  title="Klik untuk ganti operator (+ / - / × / ÷)"
+                  className={`w-9 shrink-0 text-center font-black text-base cursor-pointer ${
+                    nextOp === '-'
+                      ? 'text-rose-600'
+                      : nextOp === '+'
+                      ? 'text-slate-900'
+                      : 'text-indigo-600'
+                  }`}
+                >
+                  {nextOp}
+                </button>
+                <input
+                  ref={calcInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  value={inputNum}
+                  onChange={(e) => setInputNum(e.target.value)}
+                  onKeyDown={handleTapeKeyDown}
+                  placeholder="Ketik angka..."
+                  className={`flex-1 min-w-0 bg-transparent text-right pr-2 font-bold text-[15px] focus:outline-none placeholder:text-slate-300 placeholder:font-sans placeholder:text-xs ${
+                    nextOp === '-' ? 'text-rose-600' : 'text-slate-900'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => commitTapeLine()}
+                  disabled={!inputNum.trim()}
+                  className="w-7 shrink-0 flex items-center justify-center text-amber-600 hover:text-amber-800 disabled:opacity-25 cursor-pointer"
+                  title="Tambah baris (Enter)"
+                >
+                  <CornerDownLeft className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Double Horizontal Line & Total Row (Just like Scratchpad!) */}
+              <div className="flex items-center h-[42px] bg-[#f4f6f1] border-t-[3px] border-double border-slate-500">
+                {/* Copy Total Icon in Left Gutter */}
+                <div className="w-10 shrink-0 border-r-2 border-double border-emerald-500/50 h-full flex items-center justify-center">
                   <button
                     type="button"
-                    onClick={handleInsertAllHistoryToNote}
-                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                    onClick={handleCopyTotal}
+                    title="Salin total"
+                    className="p-1 text-slate-500 hover:text-emerald-700 cursor-pointer transition"
                   >
-                    + Semua ke Note
+                    {copiedTotal ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Total Sign */}
+                <div
+                  className={`w-9 shrink-0 text-center font-black text-base ${
+                    tapeTotal < 0 ? 'text-rose-600' : 'text-slate-950'
+                  }`}
+                >
+                  {tapeTotal < 0 ? '-' : '+'}
+                </div>
+
+                {/* Bold Total Amount */}
+                <div className="flex-1 min-w-0 text-right pr-2">
+                  <span
+                    className={`font-black text-lg tracking-wide ${
+                      tapeTotal < 0 ? 'text-rose-600' : 'text-slate-950'
+                    }`}
+                  >
+                    {formatCalcNumber(Math.abs(tapeTotal))}
+                  </span>
+                </div>
+                <div className="w-7 shrink-0" />
+              </div>
+            </div>
+
+            {/* Optional Note Label + Insert to Text CTA */}
+            <div className="p-3 bg-white border-t border-slate-200 space-y-2.5">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={inputLabel}
+                  onChange={(e) => setInputLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && inputNum.trim()) {
+                      e.preventDefault();
+                      commitTapeLine();
+                    }
+                  }}
+                  placeholder="Label baris (opsional, misal: Susu / Es Batu)"
+                  className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleInsertTapeIntoNoteText}
+                  disabled={tapeLines.length === 0}
+                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition"
+                  title="Salin seluruh baris hitungan ke dalam teks catatan"
+                >
+                  <ListPlus className="h-3.5 w-3.5" />
+                  <span>Ke Teks Note</span>
+                </button>
+              </div>
+
+              {/* Compact Keypad for Mouse / Touchscreen */}
+              {showKeypad && (
+                <div className="grid grid-cols-4 gap-1.5 text-xs font-black pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => commitTapeLine(undefined, '+')}
+                    className={`py-2 rounded-xl border cursor-pointer text-sm ${
+                      nextOp === '+' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                    }`}
+                  >
+                    +
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCalcHistory([])}
-                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                    onClick={() => commitTapeLine(undefined, '-')}
+                    className={`py-2 rounded-xl border cursor-pointer text-sm ${
+                      nextOp === '-' ? 'bg-rose-600 text-white border-rose-600' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                    }`}
                   >
-                    Bersihkan
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitTapeLine(undefined, '×')}
+                    className={`py-2 rounded-xl border cursor-pointer text-sm ${
+                      nextOp === '×' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                    }`}
+                  >
+                    ×
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitTapeLine(undefined, '÷')}
+                    className={`py-2 rounded-xl border cursor-pointer text-sm ${
+                      nextOp === '÷' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                    }`}
+                  >
+                    ÷
+                  </button>
+
+                  {['7', '8', '9'].map((n) => (
+                    <button key={n} type="button" onClick={() => setInputNum((p) => p + n)} className="py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                      {n}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setInputNum((p) => p.slice(0, -1))} className="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer" title="Hapus 1 digit">
+                    <Delete className="h-4 w-4" />
+                  </button>
+
+                  {['4', '5', '6'].map((n) => (
+                    <button key={n} type="button" onClick={() => setInputNum((p) => p + n)} className="py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                      {n}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setInputNum('')} className="py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer">
+                    C
+                  </button>
+
+                  {['1', '2', '3'].map((n) => (
+                    <button key={n} type="button" onClick={() => setInputNum((p) => p + n)} className="py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                      {n}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setInputNum((p) => p + '000')} className="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono cursor-pointer">
+                    000
+                  </button>
+
+                  <button type="button" onClick={() => setInputNum((p) => p + '0')} className="py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 cursor-pointer text-sm">
+                    0
+                  </button>
+                  <button type="button" onClick={() => setInputNum((p) => (p.includes(',') ? p : p + ','))} className="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer text-sm">
+                    ,
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitTapeLine()}
+                    className="col-span-2 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer text-xs font-black flex items-center justify-center gap-1"
+                  >
+                    <span>Enter / Tambah</span>
+                    <CornerDownLeft className="h-3.5 w-3.5" />
                   </button>
                 </div>
               )}
             </div>
-
-            {calcHistory.length === 0 ? (
-              <p className="text-[11px] text-slate-400 text-center py-3">
-                Tekan <strong>=</strong> untuk merekam riwayat hitungan di sini.
-              </p>
-            ) : (
-              <>
-                <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
-                  {calcHistory.map((item) => (
-                    <div key={item.id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setCalcExpr(String(item.result))}
-                        className="text-left min-w-0 hover:text-amber-700 cursor-pointer"
-                        title="Klik untuk pakai angka ini lagi"
-                      >
-                        {item.label && <div className="font-bold text-slate-800 truncate">{item.label}</div>}
-                        <div className="font-mono text-[11px] text-slate-500 truncate">
-                          {item.expression} = <strong className="text-slate-900">{formatCalcNumber(item.result)}</strong>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertCalcItemToNote(item, true)}
-                        className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer"
-                        title="Masukkan ke catatan aktif"
-                      >
-                        + Note
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-600">Total Riwayat</span>
-                  <span className="font-mono font-black text-emerald-700">{formatRupiah(historyTotal)}</span>
-                </div>
-              </>
-            )}
           </div>
         </div>
       </div>
