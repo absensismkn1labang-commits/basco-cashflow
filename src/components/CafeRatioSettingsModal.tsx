@@ -75,26 +75,27 @@ export default function CafeRatioSettingsModal({
       comparison: newRatioComparison,
       categories: newRatioCategories
     };
-    setDraftConfig(prev => {
-      const movedSet = new Set(newRatioCategories);
-      const nextMapping = { ...(prev.categoryMapping || {}) };
-      const explicitSet = new Set(prev.explicitOtherCategories || []);
-      newRatioCategories.forEach(cat => {
-        nextMapping[cat] = 'other';
-        explicitSet.add(cat);
-      });
-      const nextCustom = (prev.customRatios || []).map(cr => ({
-        ...cr,
-        categories: (cr.categories || []).filter(c => !movedSet.has(c))
-      }));
-      return {
-        ...prev,
-        mode: 'manual',
-        categoryMapping: nextMapping,
-        explicitOtherCategories: Array.from(explicitSet),
-        customRatios: [...nextCustom, newItem]
-      };
+    const movedSet = new Set(newRatioCategories);
+    const nextMapping = { ...(draftConfig.categoryMapping || {}) };
+    const explicitSet = new Set(draftConfig.explicitOtherCategories || []);
+    newRatioCategories.forEach(cat => {
+      nextMapping[cat] = 'other';
+      explicitSet.add(cat);
     });
+    const nextCustom = (draftConfig.customRatios || []).map(cr => ({
+      ...cr,
+      categories: (cr.categories || []).filter(c => !movedSet.has(c))
+    }));
+    const nextDraft: CafeRatioCategoryConfig = {
+      ...draftConfig,
+      mode: 'manual',
+      categoryMapping: nextMapping,
+      explicitOtherCategories: Array.from(explicitSet),
+      customRatios: [...nextCustom, newItem]
+    };
+    setDraftConfig(nextDraft);
+    // Persist immediately so refreshing right after adding a ratio never loses it
+    onSaveConfig(nextDraft);
     setNewRatioName('');
     setNewRatioTargetPct(5);
     setNewRatioComparison('max');
@@ -147,10 +148,12 @@ export default function CafeRatioSettingsModal({
   };
 
   const handleDeleteCustomRatio = (id: string) => {
-    setDraftConfig(prev => ({
-      ...prev,
-      customRatios: (prev.customRatios || []).filter(r => r.id !== id)
-    }));
+    const nextDraft: CafeRatioCategoryConfig = {
+      ...draftConfig,
+      customRatios: (draftConfig.customRatios || []).filter(r => r.id !== id)
+    };
+    setDraftConfig(nextDraft);
+    onSaveConfig(nextDraft);
   };
 
   // Extract all categories dynamically from active filtered transactions (with fallback to all transactions so all categories remain configurable)
@@ -192,7 +195,7 @@ export default function CafeRatioSettingsModal({
     return map;
   }, [draftConfig.categoryMapping, draftConfig.explicitOtherCategories, expenseCategories]);
 
-  // Re-sync draft config whenever modal opens or parent config changes
+  // Re-sync draft config whenever modal opens
   useEffect(() => {
     if (isOpen) {
       setDraftConfig(JSON.parse(JSON.stringify(config || DEFAULT_CAFE_RATIO_CONFIG)));
@@ -200,7 +203,7 @@ export default function CafeRatioSettingsModal({
         setActiveTab(initialTab);
       }
     }
-  }, [isOpen, config, initialTab]);
+  }, [isOpen, initialTab]);
 
   // Calculate simulated preview metrics in real-time (matches active dashboard filter if provided)
   const simulatedMetrics = useMemo(() => {

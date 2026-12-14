@@ -651,6 +651,21 @@ export default function Dashboard({
   const [isEditingTargetOmset, setIsEditingTargetOmset] = useState(false);
   const [tempTargetOmset, setTempTargetOmset] = useState<string>(() => String(targetOmsetBulanan));
 
+  const safeSetDashboardStorage = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      try {
+        ['aruskas_activity_logs', 'aruskas_usage_history', 'aruskas_ai_chat_history'].forEach((k) => {
+          if (k !== key) localStorage.removeItem(k);
+        });
+        localStorage.setItem(key, value);
+      } catch {
+        console.warn(`[Dashboard] localStorage quota full, skipped caching "${key}"`);
+      }
+    }
+  };
+
   // Load synced ratio config & target omset from cloud on mount
   useEffect(() => {
     let mounted = true;
@@ -660,10 +675,11 @@ export default function Dashboard({
           const localUpdatedAt = prev?.updatedAt || 0;
           const cloudUpdatedAt = cloudCfg?.updatedAt || 0;
           if (localUpdatedAt > cloudUpdatedAt) {
+            saveCloudSlot('ratio_config', prev).catch(() => {});
             return prev;
           }
           const merged = { ...DEFAULT_CAFE_RATIO_CONFIG, ...cloudCfg };
-          localStorage.setItem('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
+          safeSetDashboardStorage('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
           return merged;
         });
       }
@@ -673,7 +689,7 @@ export default function Dashboard({
       if (mounted && cloudTarget?.targetOmsetBulanan && cloudTarget.targetOmsetBulanan > 0) {
         setTargetOmsetBulanan(cloudTarget.targetOmsetBulanan);
         setTempTargetOmset(String(cloudTarget.targetOmsetBulanan));
-        localStorage.setItem('aruskas_target_omset_bulanan', String(cloudTarget.targetOmsetBulanan));
+        safeSetDashboardStorage('aruskas_target_omset_bulanan', String(cloudTarget.targetOmsetBulanan));
       }
     }).catch(() => {});
 
@@ -684,7 +700,7 @@ export default function Dashboard({
     const parsed = Number(tempTargetOmset.replace(/\D/g, ''));
     if (!isNaN(parsed) && parsed > 0) {
       setTargetOmsetBulanan(parsed);
-      localStorage.setItem('aruskas_target_omset_bulanan', String(parsed));
+      safeSetDashboardStorage('aruskas_target_omset_bulanan', String(parsed));
       saveCloudSlot('target_omset', { targetOmsetBulanan: parsed }).catch(() => {});
     }
     setIsEditingTargetOmset(false);
@@ -697,8 +713,8 @@ export default function Dashboard({
       updatedAt: Date.now()
     };
     setRatioConfig(merged);
-    localStorage.setItem('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
     saveCloudSlot('ratio_config', merged).catch(() => {});
+    safeSetDashboardStorage('aruskas_cafe_kpi_ratio_config', JSON.stringify(merged));
   };
 
   // Pagination state
