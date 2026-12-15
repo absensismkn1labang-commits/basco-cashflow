@@ -1288,15 +1288,22 @@ export default function SnackFoodStockPage({
                             Exp: {it.expiredTerdekat}
                           </span>
                         )}
-                        {it.stokFisikTerakhir !== undefined && (
-                          <span className={`px-2 py-0.5 rounded-full font-bold ${
-                            (it.selisihTerakhir || 0) < 0
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}>
-                            Fisik {it.stokFisikTerakhir} ({(it.selisihTerakhir || 0) === 0 ? 'Cocok' : (it.selisihTerakhir || 0) > 0 ? `+${it.selisihTerakhir}` : it.selisihTerakhir})
-                          </span>
-                        )}
+                        {(() => {
+                          const mAwal = itemTotalsMap[it.id]?.awal || 0;
+                          const mMasuk = itemTotalsMap[it.id]?.masuk || 0;
+                          const mJual = itemTotalsMap[it.id]?.terjual || 0;
+                          const mSelisih = Math.round((mAwal + mMasuk - mJual) * 100) / 100;
+                          return (
+                            <span className={`px-2 py-0.5 rounded-full font-bold ${
+                              mSelisih < 0
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}>
+                              {mSelisih === 0 ? 'Cocok (0)' : mSelisih > 0 ? `Selisih +${mSelisih}` : `Selisih ${mSelisih}`}
+                              {it.stokFisikTerakhir !== undefined ? ` • Fisik ${it.stokFisikTerakhir}` : ''}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="grid grid-cols-3 gap-1.5 pt-1">
@@ -1340,7 +1347,12 @@ export default function SnackFoodStockPage({
                         </span>
                       </th>
                       <th className="py-2.5 px-3">Stok Freezer</th>
-                      <th className="py-2.5 px-3 text-center">Cek Fisik Terakhir</th>
+                      <th className="py-2.5 px-3 text-center">
+                        Selisih &amp; Fisik
+                        <span className="block text-[9px] font-bold text-slate-400 normal-case">
+                          Lalu + Masuk − Jual
+                        </span>
+                      </th>
                       <th className="py-2.5 px-3 text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -1353,7 +1365,7 @@ export default function SnackFoodStockPage({
                       const awalCount = itemTotalsMap[it.id]?.awal || 0;
                       const masukCount = itemTotalsMap[it.id]?.masuk || 0;
                       const terjualCount = itemTotalsMap[it.id]?.terjual || 0;
-                      const selisih = it.selisihTerakhir ?? 0;
+                      const selisih = Math.round((awalCount + masukCount - terjualCount) * 100) / 100;
 
                       return (
                         <tr key={it.id} className="hover:bg-slate-50/70 transition">
@@ -1488,36 +1500,35 @@ export default function SnackFoodStockPage({
                             )}
                           </td>
 
-                          {/* 4. Cek Fisik Terakhir + Selisih */}
+                          {/* 4. Selisih (Lalu + Masuk - Jual) & Cek Fisik */}
                           <td className="py-3 px-3 text-center whitespace-nowrap">
-                            {it.stokFisikTerakhir !== undefined ? (
-                              <div className="inline-flex flex-col items-center gap-0.5">
-                                <span className="font-mono font-bold text-slate-700 text-xs">
-                                  {it.stokFisikTerakhir} porsi
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              {selisih === 0 ? (
+                                <span
+                                  className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold font-mono"
+                                  title={`Selisih = Lalu (${awalCount}) + Masuk (${masukCount}) − Jual (${terjualCount}) = 0`}
+                                >
+                                  Cocok (0)
                                 </span>
-                                {selisih === 0 ? (
-                                  <span className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                                    Cocok
-                                  </span>
-                                ) : selisih < 0 ? (
-                                  <span
-                                    className="px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold"
-                                    title="Selisih = Fisik dikurangi Stok Sistem saat cek fisik terakhir"
-                                  >
-                                    Selisih {selisih}
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold"
-                                    title="Selisih = Fisik dikurangi Stok Sistem saat cek fisik terakhir"
-                                  >
-                                    Lebih +{selisih}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">Belum dicek</span>
-                            )}
+                              ) : selisih < 0 ? (
+                                <span
+                                  className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10.5px] font-bold font-mono"
+                                  title={`Selisih = Lalu (${awalCount}) + Masuk (${masukCount}) − Jual (${terjualCount}) = ${selisih}`}
+                                >
+                                  Selisih {selisih}
+                                </span>
+                              ) : (
+                                <span
+                                  className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold font-mono"
+                                  title={`Selisih = Lalu (${awalCount}) + Masuk (${masukCount}) − Jual (${terjualCount}) = +${selisih}`}
+                                >
+                                  Selisih +{selisih}
+                                </span>
+                              )}
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {it.stokFisikTerakhir !== undefined ? `Fisik: ${it.stokFisikTerakhir} porsi` : 'Belum cek fisik'}
+                              </span>
+                            </div>
                           </td>
 
                           {/* 5. Aksi */}
