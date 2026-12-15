@@ -635,6 +635,7 @@ export default function SnackFoodStockPage({
   const [actUnitMode, setActUnitMode] = useState<'satuan' | 'porsi'>('satuan');
   const [actQty, setActQty] = useState('1');
   const [actLossKind, setActLossKind] = useState<'RUSAK_BASI' | 'JATAH_STAF'>('RUSAK_BASI');
+  const [actTanggalMasuk, setActTanggalMasuk] = useState('');
   const [actExpired, setActExpired] = useState('');
   const [actCatatan, setActCatatan] = useState('');
   const [actPic, setActPic] = useState('');
@@ -742,10 +743,13 @@ export default function SnackFoodStockPage({
   };
 
   const openActionModal = (type: 'MASUK' | 'LOSS' | 'OPNAME', item: SnackFoodItem) => {
+    const d = new Date();
+    const todayLocal = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     setActionModal({ type, item });
     setActUnitMode(type === 'MASUK' ? 'satuan' : 'porsi');
     setActQty(type === 'OPNAME' ? String(item.stokSistemPorsi) : '1');
     setActLossKind('RUSAK_BASI');
+    setActTanggalMasuk(todayLocal);
     setActExpired(item.expiredTerdekat || '');
     setActCatatan('');
     setActPic('');
@@ -767,27 +771,35 @@ export default function SnackFoodStockPage({
       const nextExpired = actExpired
         ? (!item.expiredTerdekat || actExpired < item.expiredTerdekat ? actExpired : item.expiredTerdekat)
         : item.expiredTerdekat;
+      const dNow = new Date();
+      const pad2 = (n: number) => String(n).padStart(2, '0');
+      const todayLocal = `${dNow.getFullYear()}-${pad2(dNow.getMonth() + 1)}-${pad2(dNow.getDate())}`;
+      const timeLocal = `${pad2(dNow.getHours())}:${pad2(dNow.getMinutes())}`;
+      const chosenDate = actTanggalMasuk || todayLocal;
+      const masukTimestamp = `${chosenDate} ${timeLocal}`;
+      const masukMonthKey = chosenDate.slice(0, 7);
+      const masukYearKey = chosenDate.slice(0, 4);
 
-      const updatedItems = storeState.items.map(it =>
-        it.id === item.id
-          ? {
-              ...it,
-              stokSistemPorsi: it.stokSistemPorsi + addedPorsi,
-              masukManualByPeriod:
-                it.masukManualByPeriod?.[activePeriodKey] !== undefined
-                  ? {
-                      ...it.masukManualByPeriod,
-                      [activePeriodKey]: it.masukManualByPeriod[activePeriodKey] + addedPorsi,
-                    }
-                  : it.masukManualByPeriod,
-              expiredTerdekat: nextExpired,
-              updatedAt: new Date().toISOString()
-            }
-          : it
-      );
+      const updatedItems = storeState.items.map(it => {
+        if (it.id !== item.id) return it;
+        let nextManual = it.masukManualByPeriod;
+        if (nextManual) {
+          nextManual = { ...nextManual };
+          if (nextManual[masukMonthKey] !== undefined) nextManual[masukMonthKey] += addedPorsi;
+          if (nextManual[masukYearKey] !== undefined) nextManual[masukYearKey] += addedPorsi;
+          if (nextManual['ALL'] !== undefined) nextManual['ALL'] += addedPorsi;
+        }
+        return {
+          ...it,
+          stokSistemPorsi: it.stokSistemPorsi + addedPorsi,
+          masukManualByPeriod: nextManual,
+          expiredTerdekat: nextExpired,
+          updatedAt: new Date().toISOString()
+        };
+      });
       const newLog: SnackFoodLog = {
         id: `sf-log-${Date.now()}`,
-        tanggalWaktu: nowStr,
+        tanggalWaktu: masukTimestamp,
         jenis: 'MASUK',
         itemId: item.id,
         namaItem: item.namaItem,
@@ -798,7 +810,7 @@ export default function SnackFoodStockPage({
         pic: picVal
       };
       persistAndSync({ ...storeState, items: updatedItems, logs: [newLog, ...storeState.logs] });
-      showToast(`+${addedPorsi} porsi ${item.namaItem} masuk ke stok freezer.`);
+      showToast(`+${addedPorsi} porsi ${item.namaItem} masuk (${chosenDate}).`);
     } else if (type === 'LOSS') {
       if (rawQty <= 0) return;
       const updatedItems = storeState.items.map(it =>
@@ -1907,14 +1919,26 @@ export default function SnackFoodStockPage({
               )}
 
               {actionModal.type === 'MASUK' && (
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Tanggal Expired Batch Ini (Opsional)</label>
-                  <input
-                    type="date"
-                    value={actExpired}
-                    onChange={e => setActExpired(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Tanggal Masuk</label>
+                    <input
+                      type="date"
+                      required
+                      value={actTanggalMasuk}
+                      onChange={e => setActTanggalMasuk(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Tanggal Expired (Opsional)</label>
+                    <input
+                      type="date"
+                      value={actExpired}
+                      onChange={e => setActExpired(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    />
+                  </div>
                 </div>
               )}
 
