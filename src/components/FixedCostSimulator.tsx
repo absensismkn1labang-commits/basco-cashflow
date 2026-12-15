@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import { Transaction, AppRole, DebtItem } from '../types';
 import { getStoredDebts } from '../utils/debtUtils';
-import { pullDailySalesFromCloud } from '../utils/cloudSync';
+import { pullDailySalesFromCloud, loadCloudSlot, saveCloudSlot } from '../utils/cloudSync';
 import {
   saveGlobalPerformanceToSheet,
   fetchGlobalPerformanceFromSheet,
@@ -216,9 +216,51 @@ export default function FixedCostSimulator({
     }
   }, [propTransactions]);
 
-  // Persist fixed costs
+  const FIXED_COSTS_UPDATED_AT_KEY = 'aruskas_fixed_costs_updated_at';
+  const isFixedCostMountDoneRef = useRef(false);
+  const isApplyingRemoteFixedCostRef = useRef(false);
+  const latestFixedCostsRef = useRef(fixedCosts);
+  latestFixedCostsRef.current = fixedCosts;
+
+  // Load synced fixed costs from Cloud on mount (cross-device sync)
+  useEffect(() => {
+    let mounted = true;
+    loadCloudSlot<{ items?: FixedCostItem[]; updatedAt?: number }>('fixed_costs')
+      .then(cloud => {
+        if (!mounted) return;
+        const localUpdatedAt = Number(localStorage.getItem(FIXED_COSTS_UPDATED_AT_KEY) || '0');
+        const cloudUpdatedAt = Number(cloud?.updatedAt || 0);
+        if (cloud?.items && Array.isArray(cloud.items) && cloud.items.length > 0) {
+          if (localUpdatedAt > cloudUpdatedAt) {
+            saveCloudSlot('fixed_costs', { items: latestFixedCostsRef.current, updatedAt: localUpdatedAt }).catch(() => {});
+          } else {
+            isApplyingRemoteFixedCostRef.current = true;
+            setFixedCosts(cloud.items);
+            localStorage.setItem('aruskas_fixed_costs', JSON.stringify(cloud.items));
+            if (cloudUpdatedAt > 0) {
+              localStorage.setItem(FIXED_COSTS_UPDATED_AT_KEY, String(cloudUpdatedAt));
+            }
+            setTimeout(() => { isApplyingRemoteFixedCostRef.current = false; }, 200);
+          }
+        } else if (latestFixedCostsRef.current.length > 0 && localUpdatedAt > 0) {
+          saveCloudSlot('fixed_costs', { items: latestFixedCostsRef.current, updatedAt: localUpdatedAt }).catch(() => {});
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        isFixedCostMountDoneRef.current = true;
+      });
+    return () => { mounted = false; };
+  }, []);
+
+  // Persist fixed costs to localStorage, Cloud (cross-device), and MySQL
   useEffect(() => {
     localStorage.setItem('aruskas_fixed_costs', JSON.stringify(fixedCosts));
+    if (isFixedCostMountDoneRef.current && !isApplyingRemoteFixedCostRef.current) {
+      const now = Date.now();
+      localStorage.setItem(FIXED_COSTS_UPDATED_AT_KEY, String(now));
+      saveCloudSlot('fixed_costs', { items: fixedCosts, updatedAt: now }).catch(() => {});
+    }
     if (fixedCosts.length > 0) {
       saveFixedCostsToMySql(fixedCosts);
     }

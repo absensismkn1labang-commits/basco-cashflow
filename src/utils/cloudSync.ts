@@ -28,6 +28,7 @@ const SLOT_LABELS: Record<string, string> = {
   cafe_ratio_config: "Pengaturan Rasio Cafe",
   snack_food_stock: "Stok Snack & Food (Freezer)",
   notes_calculator: "Notes & Kalkulator",
+  fixed_costs: "Biaya Tetap (Fixed Cost)",
 };
 
 interface OfflinePendingEntry {
