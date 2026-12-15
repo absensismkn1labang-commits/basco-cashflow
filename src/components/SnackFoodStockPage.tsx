@@ -465,11 +465,21 @@ export default function SnackFoodStockPage({
     return new Date(y, m - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
   };
 
+  const activePeriodKey =
+    periodMode === 'monthly' ? selectedMonth : periodMode === 'yearly' ? selectedYear : 'ALL';
+
+  // Inline edit states for Masuk & Stok Bulan Kemarin
+  const [editingMasukItemId, setEditingMasukItemId] = useState<string | null>(null);
+  const [editingMasukVal, setEditingMasukVal] = useState<string>('');
+  const [editingAwalItemId, setEditingAwalItemId] = useState<string | null>(null);
+  const [editingAwalVal, setEditingAwalVal] = useState<string>('');
+
   // Per-item Masuk & Terjual totals for selected period (Terjual reads directly from Menu Laku / dailySalesRecords)
   const itemTotalsMap = useMemo(() => {
-    const map: Record<string, { masuk: number; terjual: number; loss: number }> = {};
+    const map: Record<string, { awal: number; masuk: number; terjual: number; loss: number }> = {};
     storeState.items.forEach(it => {
-      map[it.id] = { masuk: 0, terjual: 0, loss: 0 };
+      const awal = it.stokBulanKemarinByPeriod?.[activePeriodKey] ?? 0;
+      map[it.id] = { awal, masuk: 0, terjual: 0, loss: 0 };
     });
 
     const matchesPeriod = (dateStr: string) => {
@@ -481,10 +491,18 @@ export default function SnackFoodStockPage({
     // 1. Masuk & Loss from logs
     storeState.logs.forEach(l => {
       if (!matchesPeriod(String(l.tanggalWaktu || ''))) return;
-      if (!map[l.itemId]) map[l.itemId] = { masuk: 0, terjual: 0, loss: 0 };
+      if (!map[l.itemId]) map[l.itemId] = { awal: 0, masuk: 0, terjual: 0, loss: 0 };
       if (l.jenis === 'MASUK') map[l.itemId].masuk += Math.abs(l.qtyPorsi || 0);
       else if (l.jenis === 'RUSAK_BASI' || l.jenis === 'JATAH_STAF' || (l.jenis === 'OPNAME' && l.qtyPorsi < 0)) {
         map[l.itemId].loss += Math.abs(l.qtyPorsi || 0);
+      }
+    });
+
+    // Apply manual Masuk override for active period if user edited Masuk directly
+    storeState.items.forEach(it => {
+      const manualMasuk = it.masukManualByPeriod?.[activePeriodKey];
+      if (manualMasuk !== undefined && map[it.id]) {
+        map[it.id].masuk = manualMasuk;
       }
     });
 
@@ -508,7 +526,57 @@ export default function SnackFoodStockPage({
     });
 
     return map;
-  }, [storeState.items, storeState.logs, dailySalesRecords, periodMode, selectedMonth, selectedYear]);
+  }, [storeState.items, storeState.logs, dailySalesRecords, periodMode, selectedMonth, selectedYear, activePeriodKey]);
+
+  // Save inline Stok Bulan Kemarin for active period & adjust Stok Freezer by delta
+  const handleSaveStokBulanKemarin = (item: SnackFoodItem, rawVal: string) => {
+    const parsed = Math.max(0, Math.round((Number(rawVal.replace(',', '.')) || 0) * 100) / 100);
+    const prevAwal = item.stokBulanKemarinByPeriod?.[activePeriodKey] ?? 0;
+    const delta = parsed - prevAwal;
+    if (delta === 0 && item.stokBulanKemarinByPeriod?.[activePeriodKey] !== undefined) {
+      setEditingAwalItemId(null);
+      return;
+    }
+    const updatedItems = storeState.items.map(it =>
+      it.id === item.id
+        ? {
+            ...it,
+            stokBulanKemarinByPeriod: {
+              ...(it.stokBulanKemarinByPeriod || {}),
+              [activePeriodKey]: parsed,
+            },
+            stokSistemPorsi: Math.max(0, Math.round((it.stokSistemPorsi + delta) * 100) / 100),
+            updatedAt: new Date().toISOString(),
+          }
+        : it
+    );
+    persistAndSync({ ...storeState, items: updatedItems });
+    setEditingAwalItemId(null);
+    showToast(`Stok bulan kemarin "${item.namaItem}" diperbarui ke ${parsed} porsi.`);
+  };
+
+  // Save inline edited Masuk for active period & adjust Stok Freezer by delta
+  const handleSaveEditedMasuk = (item: SnackFoodItem, rawVal: string) => {
+    const parsed = Math.max(0, Math.round((Number(rawVal.replace(',', '.')) || 0) * 100) / 100);
+    const prevMasuk = itemTotalsMap[item.id]?.masuk ?? 0;
+    const delta = parsed - prevMasuk;
+    const updatedItems = storeState.items.map(it =>
+      it.id === item.id
+        ? {
+            ...it,
+            masukManualByPeriod: {
+              ...(it.masukManualByPeriod || {}),
+              [activePeriodKey]: parsed,
+            },
+            stokSistemPorsi: Math.max(0, Math.round((it.stokSistemPorsi + delta) * 100) / 100),
+            updatedAt: new Date().toISOString(),
+          }
+        : it
+    );
+    persistAndSync({ ...storeState, items: updatedItems });
+    setEditingMasukItemId(null);
+    showToast(`Stok masuk "${item.namaItem}" diperbarui menjadi +${parsed} porsi.`);
+  };
 
   // Alert summary
   const alerts = useMemo(() => computeSnackFoodAlerts(storeState.items, storeState.logs), [storeState.items, storeState.logs]);
@@ -705,6 +773,13 @@ export default function SnackFoodStockPage({
           ? {
               ...it,
               stokSistemPorsi: it.stokSistemPorsi + addedPorsi,
+              masukManualByPeriod:
+                it.masukManualByPeriod?.[activePeriodKey] !== undefined
+                  ? {
+                      ...it.masukManualByPeriod,
+                      [activePeriodKey]: it.masukManualByPeriod[activePeriodKey] + addedPorsi,
+                    }
+                  : it.masukManualByPeriod,
               expiredTerdekat: nextExpired,
               updatedAt: new Date().toISOString()
             }
@@ -1135,9 +1210,66 @@ export default function SnackFoodStockPage({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                          Masuk +{itemTotalsMap[it.id]?.masuk || 0}
-                        </span>
+                        {editingAwalItemId === it.id ? (
+                          <div className="inline-flex items-center gap-1 bg-amber-50 border border-amber-400 rounded-lg px-1.5 py-0.5">
+                            <span className="text-[10px] font-bold text-amber-800">Lalu:</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              autoFocus
+                              value={editingAwalVal}
+                              onChange={e => setEditingAwalVal(e.target.value)}
+                              onBlur={() => handleSaveStokBulanKemarin(it, editingAwalVal)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') handleSaveStokBulanKemarin(it, editingAwalVal);
+                                if (e.key === 'Escape') setEditingAwalItemId(null);
+                              }}
+                              className="w-12 bg-white border border-amber-300 rounded px-1 text-center font-mono font-bold text-slate-900 focus:outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAwalItemId(it.id);
+                              setEditingAwalVal(String(itemTotalsMap[it.id]?.awal || 0));
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 font-bold border border-amber-200 cursor-pointer"
+                          >
+                            Bln Lalu: {itemTotalsMap[it.id]?.awal || 0} ✎
+                          </button>
+                        )}
+                        {editingMasukItemId === it.id ? (
+                          <div className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-400 rounded-lg px-1.5 py-0.5">
+                            <span className="text-[10px] font-bold text-emerald-800">Masuk:</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              autoFocus
+                              value={editingMasukVal}
+                              onChange={e => setEditingMasukVal(e.target.value)}
+                              onBlur={() => handleSaveEditedMasuk(it, editingMasukVal)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') handleSaveEditedMasuk(it, editingMasukVal);
+                                if (e.key === 'Escape') setEditingMasukItemId(null);
+                              }}
+                              className="w-12 bg-white border border-emerald-300 rounded px-1 text-center font-mono font-bold text-slate-900 focus:outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMasukItemId(it.id);
+                              setEditingMasukVal(String(itemTotalsMap[it.id]?.masuk || 0));
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 cursor-pointer"
+                          >
+                            Masuk +{itemTotalsMap[it.id]?.masuk || 0} ✎
+                          </button>
+                        )}
                         <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 font-bold border border-sky-200">
                           Terjual -{itemTotalsMap[it.id]?.terjual || 0}
                         </span>
@@ -1202,7 +1334,7 @@ export default function SnackFoodStockPage({
                     <tr className="border-b border-slate-200 bg-slate-50/80 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th className="py-2.5 px-3">Nama Item</th>
                       <th className="py-2.5 px-3 text-center">
-                        Masuk &amp; Terjual
+                        Stok Bln Kemarin, Masuk &amp; Terjual
                         <span className="block text-[9.5px] font-bold text-amber-700 normal-case">
                           {periodMode === 'monthly' ? formatMonthOpt(selectedMonth) : periodMode === 'yearly' ? `Tahun ${selectedYear}` : 'Semua Waktu'}
                         </span>
@@ -1218,6 +1350,7 @@ export default function SnackFoodStockPage({
                       const expStatus = getExpiryStatus(it.expiredTerdekat);
                       const packEstimate = it.konversiPorsi > 1 ? (it.stokSistemPorsi / it.konversiPorsi).toFixed(1) : null;
                       const showLinked = it.linkedMenuName && it.linkedMenuName.trim().toLowerCase() !== it.namaItem.trim().toLowerCase();
+                      const awalCount = itemTotalsMap[it.id]?.awal || 0;
                       const masukCount = itemTotalsMap[it.id]?.masuk || 0;
                       const terjualCount = itemTotalsMap[it.id]?.terjual || 0;
                       const selisih = it.selisihTerakhir ?? 0;
@@ -1254,12 +1387,78 @@ export default function SnackFoodStockPage({
                             </div>
                           </td>
 
-                          {/* 2. Masuk & Terjual */}
+                          {/* 2. Stok Bulan Kemarin, Masuk (Editable) & Terjual */}
                           <td className="py-3 px-3 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
-                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-mono font-bold">
-                                Masuk +{masukCount}
-                              </span>
+                              {/* Editable Stok Bulan Kemarin */}
+                              {editingAwalItemId === it.id ? (
+                                <div className="inline-flex items-center gap-1 bg-amber-50 border border-amber-400 rounded-lg px-1.5 py-0.5">
+                                  <span className="text-[10px] font-bold text-amber-800">Lalu:</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    autoFocus
+                                    value={editingAwalVal}
+                                    onChange={e => setEditingAwalVal(e.target.value)}
+                                    onBlur={() => handleSaveStokBulanKemarin(it, editingAwalVal)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') handleSaveStokBulanKemarin(it, editingAwalVal);
+                                      if (e.key === 'Escape') setEditingAwalItemId(null);
+                                    }}
+                                    className="w-12 bg-white border border-amber-300 rounded px-1 py-0.2 text-center font-mono font-bold text-slate-900 focus:outline-none"
+                                  />
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingAwalItemId(it.id);
+                                    setEditingAwalVal(String(awalCount));
+                                  }}
+                                  title="Klik untuk input/ubah Stok Bulan Kemarin"
+                                  className="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/90 font-mono font-bold cursor-pointer transition inline-flex items-center gap-1"
+                                >
+                                  <span>Lalu {awalCount}</span>
+                                  <Edit3 className="h-2.5 w-2.5 opacity-60" />
+                                </button>
+                              )}
+
+                              {/* Editable Masuk */}
+                              {editingMasukItemId === it.id ? (
+                                <div className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-400 rounded-lg px-1.5 py-0.5">
+                                  <span className="text-[10px] font-bold text-emerald-800">Masuk:</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    autoFocus
+                                    value={editingMasukVal}
+                                    onChange={e => setEditingMasukVal(e.target.value)}
+                                    onBlur={() => handleSaveEditedMasuk(it, editingMasukVal)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') handleSaveEditedMasuk(it, editingMasukVal);
+                                      if (e.key === 'Escape') setEditingMasukItemId(null);
+                                    }}
+                                    className="w-12 bg-white border border-emerald-300 rounded px-1 py-0.2 text-center font-mono font-bold text-slate-900 focus:outline-none"
+                                  />
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMasukItemId(it.id);
+                                    setEditingMasukVal(String(masukCount));
+                                  }}
+                                  title="Klik untuk mengedit jumlah Masuk"
+                                  className="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/90 font-mono font-bold cursor-pointer transition inline-flex items-center gap-1"
+                                >
+                                  <span>Masuk +{masukCount}</span>
+                                  <Edit3 className="h-2.5 w-2.5 opacity-60" />
+                                </button>
+                              )}
+
+                              {/* Terjual (from Menu Laku) */}
                               <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200/80 font-mono font-bold">
                                 Jual -{terjualCount}
                               </span>

@@ -21,6 +21,8 @@ export interface SnackFoodItem {
   hppPerPorsi: number;
   expiredTerdekat?: string;
   lastOpnameAt?: string;
+  stokBulanKemarinByPeriod?: Record<string, number>;
+  masukManualByPeriod?: Record<string, number>;
   updatedAt: string;
 }
 
