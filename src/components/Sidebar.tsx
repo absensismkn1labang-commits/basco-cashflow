@@ -63,6 +63,8 @@ interface SidebarProps {
   onToggleCollapse?: () => void;
   onSwitchRole?: (role: AppRole) => void;
   isOwnerOrigin?: boolean;
+  showOwnerAssistant?: boolean;
+  onToggleOwnerAssistant?: () => void;
 }
 
 export default function Sidebar({
@@ -84,7 +86,9 @@ export default function Sidebar({
   isCollapsed = false,
   onToggleCollapse,
   onSwitchRole,
-  isOwnerOrigin = false
+  isOwnerOrigin = false,
+  showOwnerAssistant = true,
+  onToggleOwnerAssistant
 }: SidebarProps) {
   const [copied, setCopied] = useState(false);
   const [mysqlStatus, setMysqlStatus] = useState<MySqlStatusInfo | null>(null);
@@ -803,6 +807,46 @@ export default function Sidebar({
                 <ShieldCheck className="h-3.5 w-3.5" />
                 <span>Kembali ke Owner</span>
               </button>
+            )}
+          </div>
+        )}
+
+        {/* Toggle Setting: Asisten Owner & Aplikasi (Floating Widget) */}
+        {userRole === 'owner' && onToggleOwnerAssistant && (
+          <div className={`bg-[#053E2F] border-t border-white/15 ${isCollapsed ? 'p-2 flex justify-center' : 'px-3.5 py-2 flex items-center justify-between text-[10px]'}`}>
+            {isCollapsed ? (
+              <button
+                type="button"
+                onClick={onToggleOwnerAssistant}
+                title={showOwnerAssistant ? 'Sembunyikan Asisten Owner & Aplikasi' : 'Munculkan Asisten Owner & Aplikasi'}
+                className={`p-2 rounded-xl border transition cursor-pointer ${
+                  showOwnerAssistant
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                    : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+                }`}
+              >
+                <Bot className="h-4 w-4" />
+              </button>
+            ) : (
+              <>
+                <span className="text-emerald-100/90 font-semibold flex items-center gap-1.5">
+                  <Bot className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Asisten Owner:</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleOwnerAssistant}
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                    showOwnerAssistant
+                      ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50 hover:bg-emerald-500/35'
+                      : 'bg-white/10 text-slate-300 border-white/15 hover:bg-white/20'
+                  }`}
+                  title={showOwnerAssistant ? 'Klik untuk menyembunyikan tombol Tanya Basco' : 'Klik untuk memunculkan tombol Tanya Basco'}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${showOwnerAssistant ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+                  <span>{showOwnerAssistant ? 'Muncul' : 'Sembunyi'}</span>
+                </button>
+              </>
             )}
           </div>
         )}

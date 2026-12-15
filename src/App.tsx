@@ -540,6 +540,24 @@ export default function App() {
   }, []);
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [showOwnerAssistant, setShowOwnerAssistant] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("basco_show_owner_assistant");
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleOwnerAssistant = () => {
+    setShowOwnerAssistant((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("basco_show_owner_assistant", String(next));
+      } catch {}
+      return next;
+    });
+  };
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("basco_sidebar_collapsed") === "true";
@@ -2400,6 +2418,8 @@ export default function App() {
         onToggleCollapse={handleToggleSidebarCollapse}
         onSwitchRole={handleSwitchRole}
         isOwnerOrigin={isOwnerOrigin}
+        showOwnerAssistant={showOwnerAssistant}
+        onToggleOwnerAssistant={handleToggleOwnerAssistant}
       />
 
       {/* Main Content Area with Dynamic Left Padding on Desktop */}
@@ -2938,7 +2958,7 @@ export default function App() {
           />
 
           {/* Robot AI Basco Daily Intelligence Report - Floating, Draggable & Closable (Khusus Role Owner) */}
-          {userRole === "owner" && (
+          {userRole === "owner" && showOwnerAssistant && (
             <BascoAiRobotDailyReport
               userRole={userRole}
               transactions={transactions}
