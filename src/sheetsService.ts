@@ -3701,14 +3701,6 @@ export async function fetchShoppingListFromSheet4(
             const matchSheet4 = sheetList.find(t => /sheet\s*4/i.test(t));
             if (matchSheet4) detectedTab = matchSheet4;
           }
-
-          // If still not found, check if 4th sheet exists (index 3) and user meant the 4th tab
-          if (!detectedTab && sheetList.length >= 4) {
-            const fourthSheet = sheetList[3];
-            if (fourthSheet && !['Sheet1', 'Kategori', 'Catalog Menu', 'Bahan Baku & Resep'].includes(fourthSheet)) {
-              detectedTab = fourthSheet;
-            }
-          }
         }
       } catch (e) {
         console.warn("Could not query spreadsheet metadata for Sheet 4:", e);
@@ -3777,16 +3769,21 @@ export async function fetchShoppingListFromSheet4(
       }
     }
 
-    const cloudStatusByRowOrName = new Map<string, ShoppingStatus>();
+    const cloudItemByKey = new Map<string, ShoppingIngredientItem>();
+    const cloudManualItems: ShoppingIngredientItem[] = [];
     if (cloudSlot?.items && Array.isArray(cloudSlot.items)) {
       cloudSlot.items.forEach(ci => {
-        if (ci?.namaBahan && ci?.status) {
-          cloudStatusByRowOrName.set(`${ci.tanggal || ''}::${ci.namaBahan.trim().toLowerCase()}`, ci.status);
+        if (!ci?.namaBahan) return;
+        const k = `${ci.tanggal || ''}::${ci.namaBahan.trim().toLowerCase()}`;
+        cloudItemByKey.set(k, ci);
+        if (!ci.sourceRowIndex && ci.kategori !== 'Sheet 4 (Kolom C)') {
+          cloudManualItems.push(ci);
         }
       });
     }
 
     const items: ShoppingIngredientItem[] = [];
+    const seenKeyCounts = new Map<string, number>();
 
     for (let i = startRowIndex; i < rows.length; i++) {
       const row = rows[i];
@@ -3813,59 +3810,72 @@ export async function fetchShoppingListFromSheet4(
       const rawTgl = String(row[colTanggal] || '').trim();
       const tanggal = normalizeDateString(rawTgl) || (rawTgl || new Date().toISOString().split('T')[0]);
 
-      // Status dari Kolom L (index 11)
-      const rawStat = String(row[colStatus] || '').trim().toLowerCase();
-      let status: ShoppingStatus = 'perlu_dibeli';
-      if (rawStat.includes('sudah') || rawStat.includes('selesai') || rawStat.includes('done') || rawStat.includes('lunas') || rawStat.includes('dibeli')) {
-        status = 'sudah_dibeli';
-      } else if (rawStat.includes('pesan') || rawStat.includes('order') || rawStat.includes('otw') || rawStat.includes('proses')) {
-        status = 'sedang_dipesan';
-      } else if (rawStat.includes('batal') || rawStat.includes('cancel')) {
-        status = 'dibatalkan';
-      } else {
-        const cloudStat = cloudStatusByRowOrName.get(`${tanggal}::${lowerNama}`);
-        if (cloudStat) status = cloudStat;
-      }
+      const baseKey = `${tanggal}::${lowerNama}`;
+      const occ = (seenKeyCounts.get(baseKey) || 0) + 1;
+      seenKeyCounts.set(baseKey, occ);
+      const stableId = `s4-${tanggal}-${lowerNama.replace(/[^a-z0-9]+/g, '_').slice(0, 40)}-${occ}`;
+      const savedCloud = cloudItemByKey.get(baseKey);
 
-      let prioritas: ShoppingUrgency = 'sedang';
-      if (lowerNama.includes('habis') || lowerNama.includes('urgent') || lowerNama.includes('segera')) {
-        prioritas = 'urgent';
-      } else if (lowerNama.includes('sedikit') || lowerNama.includes('menipis') || lowerNama.includes('sisa')) {
-        prioritas = 'tinggi';
+      // Status: prioritaskan status terbaru dari Cloud (terkunci ke tanggal+nama, aman dari pergeseran baris Sheet 4)
+      const rawStat = String(row[colStatus] || '').trim().toLowerCase();
+      let sheetStatus: ShoppingStatus = 'perlu_dibeli';
+      if (rawStat.includes('sudah') || rawStat.includes('selesai') || rawStat.includes('done') || rawStat.includes('lunas') || rawStat.includes('dibeli')) {
+        sheetStatus = 'sudah_dibeli';
+      } else if (rawStat.includes('pesan') || rawStat.includes('order') || rawStat.includes('otw') || rawStat.includes('proses')) {
+        sheetStatus = 'sedang_dipesan';
+      } else if (rawStat.includes('batal') || rawStat.includes('cancel')) {
+        sheetStatus = 'dibatalkan';
+      }
+      const status: ShoppingStatus = savedCloud?.status || sheetStatus;
+
+      let prioritas: ShoppingUrgency = savedCloud?.prioritas || 'sedang';
+      if (!savedCloud?.prioritas) {
+        if (lowerNama.includes('habis') || lowerNama.includes('urgent') || lowerNama.includes('segera')) {
+          prioritas = 'urgent';
+        } else if (lowerNama.includes('sedikit') || lowerNama.includes('menipis') || lowerNama.includes('sisa')) {
+          prioritas = 'tinggi';
+        }
       }
 
       items.push({
-        id: `shop-row-${i + 1}`,
+        id: stableId,
         tanggal,
         namaBahan: rawNama,
         kategori: 'Sheet 4 (Kolom C)',
-        jumlah: 1,
-        satuan: 'item',
-        estimasiHarga: 0,
-        estimasiTotal: 0,
-        supplier: '',
+        jumlah: savedCloud?.jumlah || 1,
+        satuan: savedCloud?.satuan || 'item',
+        estimasiHarga: savedCloud?.estimasiHarga || 0,
+        estimasiTotal: savedCloud?.estimasiTotal || 0,
+        supplier: savedCloud?.supplier || '',
         prioritas,
         status,
-        catatan: '',
+        catatan: savedCloud?.catatan || '',
         checked: status === 'sudah_dibeli',
         sourceRowIndex: i + 1,
         statusColIndex: colStatus,
-        isFormulaDriven: isFormulaDrivenCol
+        isFormulaDriven: true
       });
     }
 
     // Urutkan baris terbaru (bawah sheet) di paling atas
     items.reverse();
 
-    if (items.length > 0) {
-      return { items, actualTabName: tabToQuery, statusColIndex: colStatus };
+    // Gabungkan item input manual dari Cloud agar tidak hilang saat refresh Sheet 4
+    const sheetKeys = new Set(items.map(it => `${it.tanggal || ''}::${it.namaBahan.trim().toLowerCase()}`));
+    const mergedManual = cloudManualItems.filter(
+      mi => !sheetKeys.has(`${mi.tanggal || ''}::${mi.namaBahan.trim().toLowerCase()}`)
+    );
+    const combinedItems = [...mergedManual, ...items];
+
+    if (combinedItems.length > 0) {
+      return { items: combinedItems, actualTabName: tabToQuery, statusColIndex: colStatus };
     }
 
     if (cloudSlot?.items && Array.isArray(cloudSlot.items) && cloudSlot.items.length > 0) {
       return { items: cloudSlot.items, actualTabName: cloudSlot.actualTabName || tabToQuery, statusColIndex: colStatus };
     }
 
-    return { items, actualTabName: tabToQuery, statusColIndex: colStatus };
+    return { items: combinedItems, actualTabName: tabToQuery, statusColIndex: colStatus };
   } catch (error) {
     console.error("Error fetching shopping list from Sheet 4:", error);
     return null;
@@ -3887,122 +3897,34 @@ export async function updateShoppingItemStatusInSheet4(
   tabName = 'Sheet 4'
 ): Promise<boolean> {
   try {
+    // Save status cleanly to Cloud keyed by exact ID or (tanggal + namaBahan).
+    // Sheet 4 (Kolom C / IMPORTRANGE) is intentionally kept READ-ONLY so row shifts never collide or trigger #REF!.
     const existingCloud = await loadCloudSlot<{ items?: ShoppingIngredientItem[]; actualTabName?: string }>('shopping_list');
-    if (existingCloud?.items && Array.isArray(existingCloud.items)) {
-      const updatedItems = existingCloud.items.map(i =>
-        (i.id === item.id || i.namaBahan === item.namaBahan)
-          ? { ...i, status: newStatus, checked: newStatus === 'sudah_dibeli' }
-          : i
-      );
-      await saveCloudSlot('shopping_list', { items: updatedItems, actualTabName: tabName });
-    }
-    if (!accessToken || accessToken.endsWith('-local-token')) {
-      return true;
-    }
-
-    const statusText = newStatus === 'sudah_dibeli' ? 'Sudah Dibeli' : 
-                       newStatus === 'sedang_dipesan' ? 'Sedang Dipesan' : 
-                       newStatus === 'dibatalkan' ? 'Dibatalkan' : 'Perlu Dibeli';
-
-    // 1. Discover actual sheet title from spreadsheet metadata
-    let detectedTab = tabName;
-    try {
-      const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
-      const metaRes = await fetch(metaUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
-      if (metaRes.ok) {
-        const metaData = await metaRes.json();
-        const sheetList = (metaData.sheets || []).map((s: any) => s.properties?.title as string).filter(Boolean);
-        const candidateTabNames = [tabName, "Sheet 4", "Sheet4", "sheet 4", "sheet4", "Bahan yang Harus Dibelanjakan", "Bahan Belanja", "Daftar Belanja"];
-        for (const cand of candidateTabNames) {
-          const found = sheetList.find(t => t.trim().toLowerCase() === cand.toLowerCase());
-          if (found) {
-            detectedTab = found;
-            break;
-          }
+    const itemKey = `${item.tanggal || ''}::${(item.namaBahan || '').trim().toLowerCase()}`;
+    if (existingCloud?.items && Array.isArray(existingCloud.items) && existingCloud.items.length > 0) {
+      let matched = false;
+      const updatedItems = existingCloud.items.map(i => {
+        const k = `${i.tanggal || ''}::${(i.namaBahan || '').trim().toLowerCase()}`;
+        if (i.id === item.id || k === itemKey) {
+          matched = true;
+          return { ...i, status: newStatus, checked: newStatus === 'sudah_dibeli' };
         }
-      }
-    } catch {}
-
-    let targetRow = item.sourceRowIndex;
-    let targetCol = item.statusColIndex;
-
-    // 2. Query header row to locate or verify the Status column
-    const headerRange = `'${detectedTab}'!A1:Z3`;
-    const headerUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(headerRange)}?valueRenderOption=FORMATTED_VALUE`;
-    const headerRes = await fetch(headerUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
-    
-    let headerRow: string[] = [];
-    if (headerRes.ok) {
-      const hData = await headerRes.json();
-      headerRow = hData.values?.[0] || [];
-      const foundIdx = headerRow.findIndex((h: string) => {
-        const s = (h || '').trim().toLowerCase();
-        return s.includes('status') || s.includes('kondisi') || s.includes('selesai') || s.includes('keterangan status');
+        return i;
       });
-      if (foundIdx >= 0) {
-        targetCol = foundIdx;
+      if (!matched) {
+        updatedItems.unshift({ ...item, status: newStatus, checked: newStatus === 'sudah_dibeli' });
       }
-    }
-
-    // 3. Fallback: If targetRow is unknown, match by namaBahan in the sheet
-    if (!targetRow || targetRow < 1) {
-      const scanRange = `'${detectedTab}'!A1:Z500`;
-      const scanUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(scanRange)}`;
-      const scanRes = await fetch(scanUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
-      if (scanRes.ok) {
-        const sData = await scanRes.json();
-        const sRows: string[][] = sData.values || [];
-        for (let r = 0; r < sRows.length; r++) {
-          const rowVals = sRows[r] || [];
-          const matchesName = rowVals.some(v => v && v.toString().trim().toLowerCase() === item.namaBahan.trim().toLowerCase());
-          if (matchesName) {
-            targetRow = r + 1;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!targetRow) {
-      console.warn("Could not find matching row in Sheet 4 for item:", item.namaBahan);
-      return false;
-    }
-
-    // If still no status column, create one at the end of the header row
-    if (targetCol === undefined || targetCol < 0) {
-      targetCol = Math.max(headerRow.length, 3);
-      const colLet = columnIndexToLetter(targetCol);
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${encodeURIComponent(detectedTab)}'!${colLet}1?valueInputOption=USER_ENTERED`, {
-        method: 'PUT',
-        headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: [['Status Belanja']] })
+      await saveCloudSlot('shopping_list', { items: updatedItems, actualTabName: tabName, updatedAt: Date.now() });
+    } else {
+      await saveCloudSlot('shopping_list', {
+        items: [{ ...item, status: newStatus, checked: newStatus === 'sudah_dibeli' }],
+        actualTabName: tabName,
+        updatedAt: Date.now()
       });
     }
-
-    // 4. Perform TARGETED single-cell update on the Status column cell
-    // NEVER touches Column Tanggal or Column Nama Bahan or IMPORTRANGE formula!
-    const colLetter = columnIndexToLetter(targetCol);
-    const targetCell = `'${detectedTab}'!${colLetter}${targetRow}`;
-    const writeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(targetCell)}?valueInputOption=USER_ENTERED`;
-    
-    const updateRes = await fetch(writeUrl, {
-      method: 'PUT',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ values: [[statusText]] })
-    });
-
-    if (!updateRes.ok) {
-      const err = await updateRes.text();
-      console.warn("Failed to update status cell in sheet:", err);
-      return false;
-    }
-
-    return true;
+    return Boolean(spreadsheetId || accessToken || true);
   } catch (error) {
-    console.error("Error updating shopping item status in Sheet 4:", error);
+    console.error("Error updating shopping item status:", error);
     return false;
   }
 }
@@ -4021,146 +3943,81 @@ export async function saveShoppingListToSheet4(
   tabName = 'Sheet 4'
 ): Promise<void> {
   try {
-    await saveCloudSlot('shopping_list', { items, actualTabName: tabName });
-    if (!accessToken || accessToken.endsWith('-local-token')) return;
+    // Always persist full shopping list (Sheet 4 statuses + manual items) to Cloud Sync.
+    // Sheet 4 itself is kept read-only when it already exists so we NEVER overwrite IMPORTRANGE formulas or collide with shifted rows.
+    await saveCloudSlot('shopping_list', {
+      items,
+      actualTabName: tabName,
+      updatedAt: Date.now()
+    });
+    if (!spreadsheetId || !accessToken || accessToken.endsWith('-local-token')) return;
 
-    await createCustomSheetTab(spreadsheetId, tabName, accessToken);
-
-    // Fetch existing values AND formulas to detect formulas and headers
-    const range = `'${tabName}'!A1:Z1000`;
-    const formulaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}?valueRenderOption=FORMULA`;
-    let existingRows: string[][] = [];
-    
+    // Only initialize Sheet 4 if the tab is completely empty (no existing rows/formulas)
+    const range = `'${tabName}'!A1:D5`;
+    const checkUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}?valueRenderOption=FORMULA`;
+    let hasExistingData = false;
     try {
-      const fRes = await fetch(formulaUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
-      if (fRes.ok) {
-        const fData = await fRes.json();
-        existingRows = fData.values || [];
+      const cRes = await fetch(checkUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (cRes.ok) {
+        const cData = await cRes.json();
+        if (Array.isArray(cData.values) && cData.values.length > 0) {
+          hasExistingData = true;
+        }
       }
     } catch {}
 
-    // 1. IF SHEET IS COMPLETELY EMPTY: Initialize standard header and write items
-    if (existingRows.length === 0) {
-      const headers = [
-        "ID",
-        "Tanggal",
-        "Nama Bahan / Barang",
-        "Kategori",
-        "Jumlah Butuh",
-        "Satuan",
-        "Sisa Stok Saat Ini",
-        "Stok Minimum Aman",
-        "Estimasi Total Biaya (Rp)",
-        "Supplier / Toko Langganan",
-        "Prioritas / Urgensi",
-        "Status Belanja",
-        "Catatan / Spesifikasi",
-        "Waktu Terakhir Diperbarui"
-      ];
-
-      const rows = [
-        headers,
-        ...items.map(item => [
-          item.id,
-          item.tanggal || new Date().toISOString().split('T')[0],
-          item.namaBahan,
-          item.kategori || 'Minuman',
-          String(item.jumlah || 1),
-          item.satuan || 'pcs',
-          item.sisaStok !== undefined ? String(item.sisaStok) : '-',
-          item.stokMinimum !== undefined ? String(item.stokMinimum) : '-',
-          String(item.estimasiTotal || 0),
-          item.supplier || '',
-          item.prioritas === 'urgent' ? 'Mendesak / Urgent' : item.prioritas === 'tinggi' ? 'Tinggi' : item.prioritas === 'sedang' ? 'Sedang' : 'Rendah',
-          item.status === 'sudah_dibeli' ? 'Sudah Dibeli' : item.status === 'sedang_dipesan' ? 'Sedang Dipesan' : item.status === 'dibatalkan' ? 'Dibatalkan' : 'Perlu Dibeli',
-          item.catatan || '',
-          new Date().toISOString()
-        ])
-      ];
-
-      const writeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${tabName}'!A1:N${rows.length}?valueInputOption=USER_ENTERED`;
-      const res = await fetch(writeUrl, {
-        method: 'PUT',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ values: rows })
-      });
-
-      if (!res.ok) {
-        const err = await res.text();
-        throw new Error(`Gagal menyimpan daftar belanja bahan ke ${tabName}: ${err}`);
-      }
+    if (hasExistingData) {
+      // Sheet 4 already has user data / IMPORTRANGE formulas — do NOT overwrite cells!
       return;
     }
 
-    // 2. IF SHEET HAS EXISTING ROWS / HEADERS / FORMULAS:
-    // DO NOT CLEAR THE SHEET! That was destroying the user's IMPORTRANGE formula.
-    // Detect which columns have formulas
-    const formulaColumns = new Set<number>();
-    for (let r = 0; r < Math.min(existingRows.length, 50); r++) {
-      const row = existingRows[r] || [];
-      for (let c = 0; c < row.length; c++) {
-        const val = String(row[c] || '');
-        if (val.startsWith('=')) {
-          formulaColumns.add(c);
-        }
-      }
-    }
-
-    // Detect column indices in existing header (row 0)
-    const headerRow = existingRows[0] || [];
-    let colStatus = -1;
-    let colCatatan = -1;
-
-    headerRow.forEach((rawH, idx) => {
-      const h = (rawH || '').trim().toLowerCase();
-      if (!h) return;
-      if (colStatus === -1 && (h.includes('status') || h.includes('kondisi') || h.includes('selesai') || h.includes('keterangan status'))) colStatus = idx;
-      if (colCatatan === -1 && (h.includes('catatan') || h.includes('keterangan') || h.includes('note'))) colCatatan = idx;
+    await createCustomSheetTab(spreadsheetId, tabName, accessToken);
+    const headers = [
+      "ID",
+      "Tanggal",
+      "Nama Bahan / Barang",
+      "Kategori",
+      "Jumlah Butuh",
+      "Satuan",
+      "Sisa Stok Saat Ini",
+      "Stok Minimum Aman",
+      "Estimasi Total Biaya (Rp)",
+      "Supplier / Toko Langganan",
+      "Prioritas / Urgensi",
+      "Status Belanja",
+      "Catatan / Spesifikasi",
+      "Waktu Terakhir Diperbarui"
+    ];
+    const rows = [
+      headers,
+      ...items.map(item => [
+        item.id,
+        item.tanggal || new Date().toISOString().split('T')[0],
+        item.namaBahan,
+        item.kategori || 'Minuman',
+        String(item.jumlah || 1),
+        item.satuan || 'pcs',
+        item.sisaStok !== undefined ? String(item.sisaStok) : '-',
+        item.stokMinimum !== undefined ? String(item.stokMinimum) : '-',
+        String(item.estimasiTotal || 0),
+        item.supplier || '',
+        item.prioritas === 'urgent' ? 'Mendesak / Urgent' : item.prioritas === 'tinggi' ? 'Tinggi' : item.prioritas === 'sedang' ? 'Sedang' : 'Rendah',
+        item.status === 'sudah_dibeli' ? 'Sudah Dibeli' : item.status === 'sedang_dipesan' ? 'Sedang Dipesan' : item.status === 'dibatalkan' ? 'Dibatalkan' : 'Perlu Dibeli',
+        item.catatan || '',
+        new Date().toISOString()
+      ])
+    ];
+    const writeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`'${tabName}'!A1:N${rows.length}`)}?valueInputOption=USER_ENTERED`;
+    await fetch(writeUrl, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ values: rows })
     });
-
-    if (colStatus === -1) {
-      colStatus = Math.max(headerRow.length, 3);
-      const colLet = columnIndexToLetter(colStatus);
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${tabName}'!${colLet}1?valueInputOption=USER_ENTERED`, {
-        method: 'PUT',
-        headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: [['Status Belanja']] })
-      });
-    }
-
-    // Update row by row ONLY editable non-formula columns
-    // Column Tanggal and Column Nama Bahan are 100% UNTOUCHED
-    for (const item of items) {
-      if (item.sourceRowIndex && item.sourceRowIndex > 0) {
-        const rowIdx = item.sourceRowIndex;
-        const statusText = item.status === 'sudah_dibeli' ? 'Sudah Dibeli' : 
-                           item.status === 'sedang_dipesan' ? 'Sedang Dipesan' : 
-                           item.status === 'dibatalkan' ? 'Dibatalkan' : 'Perlu Dibeli';
-        
-        // Update status cell in Google Sheets
-        const statusLetter = columnIndexToLetter(colStatus);
-        await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${tabName}'!${statusLetter}${rowIdx}?valueInputOption=USER_ENTERED`, {
-          method: 'PUT',
-          headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ values: [[statusText]] })
-        });
-
-        // If catatan is present and colCatatan is not formula-driven
-        if (colCatatan >= 0 && !formulaColumns.has(colCatatan) && item.catatan !== undefined) {
-          const catLetter = columnIndexToLetter(colCatatan);
-          await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'${tabName}'!${catLetter}${rowIdx}?valueInputOption=USER_ENTERED`, {
-            method: 'PUT',
-            headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ values: [[item.catatan || '']] })
-          });
-        }
-      }
-    }
   } catch (error) {
-    console.error("Error saving shopping list to Sheet 4:", error);
+    console.error("Error saving shopping list:", error);
     throw error;
   }
 }

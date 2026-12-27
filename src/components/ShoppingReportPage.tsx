@@ -147,23 +147,23 @@ export default function ShoppingReportPage({
     }, 4500);
   };
 
-  // Debounced auto-save to Sheet 4
+  // Debounced auto-save to Cloud (and Sheet 4 if empty) — works across all roles even without OAuth token
   const triggerCloudSync = useCallback((currentItems = items) => {
-    if (!spreadsheetId || !token || !isInitialMountDoneRef.current) return;
+    if (!isInitialMountDoneRef.current) return;
     if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
 
     syncTimeoutRef.current = setTimeout(async () => {
       setIsSyncingCloud(true);
       try {
-        await saveShoppingListToSheet4(spreadsheetId, currentItems, token, activeTabName);
+        await saveShoppingListToSheet4(spreadsheetId || '', currentItems, token || '', activeTabName);
         const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
         setLastSyncTime(timeStr);
       } catch (err: any) {
-        console.error('Error auto-syncing shopping list to Sheet 4:', err);
+        console.error('Error auto-syncing shopping list:', err);
       } finally {
         setIsSyncingCloud(false);
       }
-    }, 1500);
+    }, 600);
   }, [spreadsheetId, token, items, activeTabName]);
 
   // Load from Cloud & Sheet 4
