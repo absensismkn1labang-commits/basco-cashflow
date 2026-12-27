@@ -1180,6 +1180,136 @@ export default function BaristaSchedulePage({
   };
 
   // -------------------------------------------------------------
+  // HELPER: PDF HEADER & LEGEND/SIGNATURE BLOCK (LANDSCAPE A4)
+  // -------------------------------------------------------------
+  const drawSchedulePdfHeader = (
+    doc: jsPDF,
+    title: string,
+    subtitle: string,
+    margin: number,
+    pageNum?: number,
+    totalPages?: number
+  ) => {
+    const pageWidth = 297;
+    // Header Background & Branding Bar (Slate 900)
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageWidth, 23, 'F');
+
+    // Accent gold strip
+    doc.setFillColor(245, 158, 11);
+    doc.rect(0, 22.8, pageWidth, 1.2, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text(title, margin, 9.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(251, 191, 36); // Amber 400
+    doc.text(subtitle, margin, 16.5);
+
+    doc.setFontSize(7.5);
+    doc.setTextColor(203, 213, 225);
+    const printedText = `Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`;
+    doc.text(printedText, pageWidth - margin, 11, { align: 'right' });
+
+    if (pageNum && totalPages) {
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`Halaman ${pageNum} dari ${totalPages}`, pageWidth - margin, 17, { align: 'right' });
+    }
+  };
+
+  const drawSchedulePdfFooterBlock = (
+    doc: jsPDF,
+    margin: number,
+    legendTitle: string,
+    signerTitle: string
+  ) => {
+    const pageWidth = 297;
+    const pageHeight = 210;
+    const legendAreaWidth = 192;
+    const colGap = 4;
+    const colWidth = (legendAreaWidth - colGap - 6) / 2; // 2 neat columns inside legend box
+    const lineHeight = 3.8;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+
+    // Prepare wrapped lines for each shift item
+    const shiftItems = shifts.map((s) => {
+      const timeText = s.isOff ? 'OFF / Libur' : `${s.startTime}-${s.endTime}`;
+      const label = `${s.shortCode} : ${s.name} (${timeText})`;
+      const lines = doc.splitTextToSize(label, colWidth) as string[];
+      return { lines, height: lines.length * lineHeight + 1.2 };
+    });
+
+    // Split items evenly into 2 columns
+    const midIndex = Math.ceil(shiftItems.length / 2);
+    const leftCol = shiftItems.slice(0, midIndex);
+    const rightCol = shiftItems.slice(midIndex);
+    const leftH = leftCol.reduce((acc, it) => acc + it.height, 0);
+    const rightH = rightCol.reduce((acc, it) => acc + it.height, 0);
+    const legendContentH = Math.max(leftH, rightH, 10);
+    const boxHeight = Math.max(legendContentH + 10, 29);
+
+    let startY = ((doc as any).lastAutoTable?.finalY ?? 140) + 6;
+    if (startY + boxHeight > pageHeight - 8) {
+      doc.addPage();
+      startY = 28;
+    }
+
+    // Left Box: Shift Legend (2 columns, zero overlap)
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, startY, legendAreaWidth, boxHeight, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(legendTitle, margin + 3, startY + 5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+
+    let curY = startY + 9.5;
+    leftCol.forEach((item) => {
+      doc.text(item.lines, margin + 3, curY);
+      curY += item.height;
+    });
+
+    curY = startY + 9.5;
+    const col2X = margin + 3 + colWidth + colGap;
+    rightCol.forEach((item) => {
+      doc.text(item.lines, col2X, curY);
+      curY += item.height;
+    });
+
+    // Right Area: Approval / Signature (clean spacing, never collides)
+    const sigX = margin + legendAreaWidth + 8;
+    const sigWidth = pageWidth - margin - sigX;
+    const sigCenterX = sigX + sigWidth / 2;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text('Mengetahui / Disetujui,', sigCenterX, startY + 5, { align: 'center' });
+
+    const lineY = startY + boxHeight - 7.5;
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.35);
+    doc.line(sigX + 6, lineY, sigX + sigWidth - 6, lineY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(signerTitle, sigCenterX, lineY + 4.5, { align: 'center' });
+  };
+
+  // -------------------------------------------------------------
   // EXPORT TO PDF (Aesthetic Cafe Schedule Sheet - Landscape A4)
   // -------------------------------------------------------------
   const handleExportPDF = () => {
@@ -1191,34 +1321,9 @@ export default function BaristaSchedulePage({
         format: 'a4'
       });
 
-      const pageWidth = 297;
       const margin = 10;
-
-      // Header Background & Branding Bar (Slate 900)
-      doc.setFillColor(15, 23, 42);
-      doc.rect(0, 0, pageWidth, 24, 'F');
-
-      // Accent gold strip
-      doc.setFillColor(245, 158, 11);
-      doc.rect(0, 23, pageWidth, 1, 'F');
-
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.text('JADWAL OPERASIONAL BASCO COFFEE', margin, 10);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(251, 191, 36); // Amber 400
-      doc.text(`Periode: ${weekRangeLabel}   |   Basco Coffee Management`, margin, 17);
-
-      doc.setFontSize(7.5);
-      doc.setTextColor(203, 213, 225);
-      doc.text(
-        `Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`,
-        pageWidth - margin - 65,
-        17
-      );
+      const pdfTitle = 'JADWAL OPERASIONAL BASCO COFFEE';
+      const pdfSubtitle = `Periode: ${weekRangeLabel}   |   Basco Coffee Management`;
 
       // Prepare Table Columns & Rows
       const tableHeaders = [
@@ -1267,7 +1372,7 @@ export default function BaristaSchedulePage({
 
       const activeTeamForPdf = filteredBaristas.filter(b => b.isActive);
       const pdfFootRow = [
-        'Σ',
+        'Tot',
         'Kekuatan Barista Masuk',
         `${activeTeamForPdf.length} Staf Aktif`,
         ...weekDates.map(d => {
@@ -1289,7 +1394,7 @@ export default function BaristaSchedulePage({
         body: tableRows,
         foot: [pdfFootRow],
         startY: 28,
-        margin: { top: 28, left: margin, right: margin, bottom: 25 },
+        margin: { top: 28, left: margin, right: margin, bottom: 14 },
         theme: 'grid',
         headStyles: {
           fillColor: [245, 158, 11], // Amber 500
@@ -1343,25 +1448,20 @@ export default function BaristaSchedulePage({
         (doc as any).autoTable(autoTableOptions);
       }
 
-      // Shift Master Legend at the bottom
-      const finalY = Math.min((doc as any).lastAutoTable?.finalY ?? 150, 175) + 6;
-      doc.setFontSize(7.5);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(51, 65, 85);
-      doc.text('Keterangan Master Jam Shift Bar:', margin, finalY);
+      // Shift Master Legend & Signature Block (wrapped, non-overlapping)
+      drawSchedulePdfFooterBlock(
+        doc,
+        margin,
+        'Keterangan Master Jam Shift Bar:',
+        'Head Barista / Store Manager'
+      );
 
-      doc.setFont('helvetica', 'normal');
-      let legendX = margin;
-      shifts.forEach((s) => {
-        const txt = `${s.shortCode}: ${s.name} (${s.isOff ? 'OFF' : `${s.startTime}-${s.endTime}`})`;
-        doc.text(txt, legendX, finalY + 4.5);
-        legendX += 54;
-      });
-
-      // Signoff / Approval Area
-      doc.text('Mengetahui / Disetujui:', 220, finalY);
-      doc.text('Head Barista / Store Manager', 220, finalY + 15);
-      doc.line(220, finalY + 13, 275, finalY + 13);
+      // Draw consistent branding header + page number on every page
+      const totalPages = doc.getNumberOfPages();
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        drawSchedulePdfHeader(doc, pdfTitle, pdfSubtitle, margin, p, totalPages);
+      }
 
       const filename = `Jadwal_Barista_${formatToDateKey(startWeek)}_sd_${formatToDateKey(endWeek)}.pdf`;
       doc.save(filename);
@@ -1386,34 +1486,9 @@ export default function BaristaSchedulePage({
         format: 'a4'
       });
 
-      const pageWidth = 297;
       const margin = 8;
-
-      // Header Background (Slate 900)
-      doc.setFillColor(15, 23, 42);
-      doc.rect(0, 0, pageWidth, 24, 'F');
-
-      // Accent gold strip
-      doc.setFillColor(245, 158, 11);
-      doc.rect(0, 23, pageWidth, 1.2, 'F');
-
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12);
-      doc.text('BASCO COFFEE - JADWAL OPERASIONAL & ROSTER KERJA BULANAN', margin, 9.5);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(251, 191, 36); // Amber 400
-      doc.text(`Periode: ${monthlyRangeLabel}   |   ${isCrossMonth ? 'Jadwal Lintas Bulan' : 'Jadwal Bulanan'}`, margin, 16);
-
-      doc.setFontSize(7.5);
-      doc.setTextColor(203, 213, 225);
-      doc.text(
-        `Dicetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}`,
-        pageWidth - margin - 65,
-        16
-      );
+      const pdfTitle = 'BASCO COFFEE - JADWAL OPERASIONAL & ROSTER KERJA BULANAN';
+      const pdfSubtitle = `Periode: ${monthlyRangeLabel}   |   ${isCrossMonth ? 'Jadwal Lintas Bulan' : 'Jadwal Bulanan'}`;
 
       // Table Headers
       const tableHeaders = [
@@ -1464,7 +1539,7 @@ export default function BaristaSchedulePage({
 
       // Footer Row: Daily staffing
       const pdfFootRow = [
-        'Σ',
+        'Tot',
         'Kekuatan Masuk',
         `${targetBaristas.length} Staf`,
         ...monthlyDates.map(d => {
@@ -1490,10 +1565,10 @@ export default function BaristaSchedulePage({
         body: tableRows,
         foot: [pdfFootRow],
         startY: 28,
-        margin: { top: 28, left: margin, right: margin, bottom: 25 },
+        margin: { top: 28, left: margin, right: margin, bottom: 14 },
         theme: 'grid',
         horizontalPageBreak: isLargeRange,
-        horizontalPageBreakRepeat: [0, 1],
+        horizontalPageBreakRepeat: [0, 1, 2],
         headStyles: {
           fillColor: [245, 158, 11],
           textColor: [15, 23, 42],
@@ -1549,25 +1624,20 @@ export default function BaristaSchedulePage({
         (doc as any).autoTable(autoTableOptions);
       }
 
-      // Legend & Signature block
-      const finalY = Math.min((doc as any).lastAutoTable?.finalY ?? 150, 172) + 5;
-      doc.setFontSize(7);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(51, 65, 85);
-      doc.text('Keterangan Kode Shift:', margin, finalY);
+      // Legend & Signature block (wrapped 2-column box + spacious signature)
+      drawSchedulePdfFooterBlock(
+        doc,
+        margin,
+        'Keterangan Kode Shift:',
+        'Store Manager / Owner Basco Coffee'
+      );
 
-      doc.setFont('helvetica', 'normal');
-      let legX = margin;
-      shifts.forEach((s) => {
-        const txt = `${s.shortCode}: ${s.name} (${s.isOff ? 'OFF' : `${s.startTime}-${s.endTime}`})`;
-        doc.text(txt, legX, finalY + 4);
-        legX += 45;
-      });
-
-      // Approval
-      doc.text('Mengetahui / Disetujui:', 220, finalY);
-      doc.text('Store Manager / Owner Basco Coffee', 220, finalY + 14);
-      doc.line(220, finalY + 12, 280, finalY + 12);
+      // Draw consistent branding header + page number on every page
+      const totalPages = doc.getNumberOfPages();
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        drawSchedulePdfHeader(doc, pdfTitle, pdfSubtitle, margin, p, totalPages);
+      }
 
       const filename = `Jadwal_Shift_Basco_${rangeStartDate}_sd_${rangeEndDate}.pdf`;
       doc.save(filename);
