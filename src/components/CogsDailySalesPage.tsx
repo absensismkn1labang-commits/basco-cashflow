@@ -5,7 +5,7 @@ import SalesCogsReportPdfModal from './SalesCogsReportPdfModal';
 import HppAiForum from './HppAiForum';
 import LiveInventoryStockPanel from './LiveInventoryStockPanel';
 import { computeLiveInventoryStock } from '../utils/inventoryEngine';
-import { pushDailySalesToCloud, pullDailySalesFromCloud, loadCloudSlot, saveCloudSlot } from '../utils/cloudSync';
+import { IS_STATIC_HOSTING, pushDailySalesToCloud, pullDailySalesFromCloud, loadCloudSlot, saveCloudSlot } from '../utils/cloudSync';
 import { saveDailySalesToMySql, saveMenuCatalogToMySql } from '../utils/mysqlSync';
 import { scanSalesReceiptImage, parseSalesTextToResult, type ReceiptScanResult } from '../utils/receiptScanner';
 import { logAppActivity } from '../utils/activityLogger';
@@ -815,7 +815,7 @@ export default function CogsDailySalesPage({
 
     // Resolve valid OAuth token (fallback to shared Google OAuth token if logged in via role password)
     let activeOAuthToken = token && !token.endsWith('-local-token') ? token : (localStorage.getItem('aruskas_google_access_token') || '');
-    if (!activeOAuthToken || activeOAuthToken.endsWith('-local-token')) {
+    if (!IS_STATIC_HOSTING && (!activeOAuthToken || activeOAuthToken.endsWith('-local-token'))) {
       try {
         const resp = await fetch('/api/auth/shared-token');
         if (resp.ok) {

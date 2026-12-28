@@ -2,6 +2,8 @@
 // Persists input data across all devices (HP, Tablet, Laptop) and all roles (Barista, Manajer, Owner)
 // even when logged in via Role Password without Google OAuth or across stateless Vercel Serverless instances.
 
+export const IS_STATIC_HOSTING = import.meta.env.VITE_RELATIVE_BASE === "true";
+
 const KV_APP_KEY = "etem1g9b";
 const KV_BASE_URL = `https://keyvalue.immanuel.co/api/KeyVal`;
 const PASTE_BASE_URL = `https://api.pastes.dev`;
@@ -136,21 +138,23 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
     // fallback to backend API below
   }
 
-  // 2. Mirror to backend API (/api/cloud-sync/:slot)
-  try {
-    const backendRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pasteKey: pasteKey || undefined,
-        data: payloadWithTs,
-      }),
-    });
-    if (backendRes.ok) {
-      backendOk = true;
+  // 2. Mirror to backend API (/api/cloud-sync/:slot) - skipped on static hosting (no Node backend)
+  if (!IS_STATIC_HOSTING) {
+    try {
+      const backendRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pasteKey: pasteKey || undefined,
+          data: payloadWithTs,
+        }),
+      });
+      if (backendRes.ok) {
+        backendOk = true;
+      }
+    } catch {
+      // ignore if backend route is unreachable
     }
-  } catch {
-    // ignore if backend route is unreachable
   }
 
   const saved = Boolean(pasteKey || backendOk);
@@ -214,19 +218,21 @@ export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null
     // fallback to backend API below
   }
 
-  // 2. Also check backend mirror (/api/cloud-sync/:slot)
-  try {
-    const apiRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}?_t=${Date.now()}`, {
-      cache: "no-store",
-    });
-    if (apiRes.ok) {
-      const json = await apiRes.json();
-      if (json?.data) {
-        apiData = json.data;
+  // 2. Also check backend mirror (/api/cloud-sync/:slot) - skipped on static hosting
+  if (!IS_STATIC_HOSTING) {
+    try {
+      const apiRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}?_t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        if (json?.data) {
+          apiData = json.data;
+        }
       }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
 
   if (cloudData && apiData) {
@@ -325,34 +331,36 @@ export async function pushDailySalesToCloud(options: {
 
   setLocalSalesPatch(currentPatch);
 
-  // Also notify legacy endpoint & TiDB Cloud MySQL immediately
-  try {
-    fetch("/api/cogs/shared-sales", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        record: options.record,
-        records: Object.values(currentPatch.recordsByDate),
-        selectedDate: currentPatch.lastSelectedDate,
-      }),
-    }).catch(() => {});
-
-    const mysqlRecordsToSave = options.record
-      ? [{ ...options.record, cups: sanitizeCups(options.record) }]
-      : Array.isArray(options.records) && options.records.length > 0
-      ? options.records
-          .filter((r) => r && r.tanggal && r.id !== "ds-1" && r.id !== "ds-2" && r.id !== "ds-3")
-          .map((r) => ({ ...r, cups: sanitizeCups(r) }))
-      : [];
-
-    if (mysqlRecordsToSave.length > 0) {
-      fetch("/api/mysql/daily-sales", {
+  // Also notify legacy endpoint & TiDB Cloud MySQL immediately (skipped on static hosting)
+  if (!IS_STATIC_HOSTING) {
+    try {
+      fetch("/api/cogs/shared-sales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ records: mysqlRecordsToSave }),
+        body: JSON.stringify({
+          record: options.record,
+          records: Object.values(currentPatch.recordsByDate),
+          selectedDate: currentPatch.lastSelectedDate,
+        }),
       }).catch(() => {});
-    }
-  } catch {}
+
+      const mysqlRecordsToSave = options.record
+        ? [{ ...options.record, cups: sanitizeCups(options.record) }]
+        : Array.isArray(options.records) && options.records.length > 0
+        ? options.records
+            .filter((r) => r && r.tanggal && r.id !== "ds-1" && r.id !== "ds-2" && r.id !== "ds-3")
+            .map((r) => ({ ...r, cups: sanitizeCups(r) }))
+        : [];
+
+      if (mysqlRecordsToSave.length > 0) {
+        fetch("/api/mysql/daily-sales", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ records: mysqlRecordsToSave }),
+        }).catch(() => {});
+      }
+    } catch {}
+  }
 
   const executeCloudPush = async () => {
     pendingSalesPush = false;

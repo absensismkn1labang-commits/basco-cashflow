@@ -2,6 +2,7 @@
  * Client-Side MySQL Service & Dual-Sync Helper
  * Allows seamless dual-storage: writes to MySQL while syncing with Google Sheets.
  */
+import { IS_STATIC_HOSTING } from './cloudSync';
 
 export interface MySqlStatusInfo {
   enabled: boolean;
@@ -22,6 +23,18 @@ let lastCheckTime = 0;
  * Check MySQL Server Connection Status
  */
 export async function fetchMySqlStatus(forceRefresh = false): Promise<MySqlStatusInfo> {
+  if (IS_STATIC_HOSTING) {
+    return {
+      enabled: false,
+      connected: false,
+      host: 'Cloud Sync + Sheets',
+      port: 0,
+      database: 'Google Sheets & Cloud',
+      user: '-',
+      message: 'Mode Hosting Statis (Data tersimpan di Google Sheets & Cloud Sync).',
+      lastChecked: new Date().toISOString()
+    };
+  }
   const now = Date.now();
   if (!forceRefresh && cachedStatus && (now - lastCheckTime < 15000)) {
     return cachedStatus;
@@ -56,6 +69,7 @@ export async function fetchMySqlStatus(forceRefresh = false): Promise<MySqlStatu
  * Retry / Re-initialize MySQL connection
  */
 export async function retryMySqlConnection(): Promise<MySqlStatusInfo> {
+  if (IS_STATIC_HOSTING) return fetchMySqlStatus(true);
   try {
     const res = await fetch('/api/mysql/init', { method: 'POST', cache: 'no-store' });
     if (res.ok) {
@@ -72,7 +86,7 @@ export async function retryMySqlConnection(): Promise<MySqlStatusInfo> {
  * Dual-Save Helper: Save Transactions to MySQL (Fire & Forget or Await)
  */
 export async function saveTransactionsToMySql(transactions: any[]): Promise<boolean> {
-  if (!Array.isArray(transactions) || transactions.length === 0) return true;
+  if (IS_STATIC_HOSTING || !Array.isArray(transactions) || transactions.length === 0) return true;
   try {
     const res = await fetch('/api/mysql/transactions', {
       method: 'POST',
@@ -90,7 +104,7 @@ export async function saveTransactionsToMySql(transactions: any[]): Promise<bool
  * Dual-Save Helper: Save Daily Sales & Itemized Menu Sales to MySQL
  */
 export async function saveDailySalesToMySql(records: any[]): Promise<boolean> {
-  if (!Array.isArray(records) || records.length === 0) return true;
+  if (IS_STATIC_HOSTING || !Array.isArray(records) || records.length === 0) return true;
   try {
     const res = await fetch('/api/mysql/daily-sales', {
       method: 'POST',
@@ -108,7 +122,7 @@ export async function saveDailySalesToMySql(records: any[]): Promise<boolean> {
  * Dual-Save Helper: Save Menu Catalog to MySQL
  */
 export async function saveMenuCatalogToMySql(items: any[]): Promise<boolean> {
-  if (!Array.isArray(items) || items.length === 0) return true;
+  if (IS_STATIC_HOSTING || !Array.isArray(items) || items.length === 0) return true;
   try {
     const res = await fetch('/api/mysql/menu-catalog', {
       method: 'POST',
@@ -126,7 +140,7 @@ export async function saveMenuCatalogToMySql(items: any[]): Promise<boolean> {
  * Dual-Save Helper: Save Fixed Costs to MySQL
  */
 export async function saveFixedCostsToMySql(costs: any[]): Promise<boolean> {
-  if (!Array.isArray(costs) || costs.length === 0) return true;
+  if (IS_STATIC_HOSTING || !Array.isArray(costs) || costs.length === 0) return true;
   try {
     const res = await fetch('/api/mysql/fixed-costs', {
       method: 'POST',
@@ -144,7 +158,7 @@ export async function saveFixedCostsToMySql(costs: any[]): Promise<boolean> {
  * Dual-Save Helper: Save Debts to MySQL
  */
 export async function saveDebtsToMySql(debts: any[]): Promise<boolean> {
-  if (!Array.isArray(debts) || debts.length === 0) return true;
+  if (IS_STATIC_HOSTING || !Array.isArray(debts) || debts.length === 0) return true;
   try {
     const res = await fetch('/api/mysql/debts', {
       method: 'POST',
@@ -162,7 +176,7 @@ export async function saveDebtsToMySql(debts: any[]): Promise<boolean> {
  * Dual-Save Helper: Save Global Performance Snapshot to MySQL
  */
 export async function saveGlobalEvaluationToMySql(snapshot: any): Promise<boolean> {
-  if (!snapshot) return false;
+  if (IS_STATIC_HOSTING || !snapshot) return false;
   try {
     const res = await fetch('/api/mysql/global-evaluation', {
       method: 'POST',
@@ -186,6 +200,9 @@ export async function syncAllToMySql(bundle: {
   fixedCosts?: any[];
   debts?: any[];
 }): Promise<{ ok: boolean; message: string }> {
+  if (IS_STATIC_HOSTING) {
+    return { ok: false, message: 'Mode Hosting Statis: data otomatis tersimpan di Google Sheets & Cloud Sync.' };
+  }
   try {
     const res = await fetch('/api/mysql/sync-all', {
       method: 'POST',
@@ -213,6 +230,7 @@ export async function fetchAllFromMySql(): Promise<{
   fixedCosts: any[];
   debts: any[];
 } | null> {
+  if (IS_STATIC_HOSTING) return null;
   try {
     const [txRes, dsRes, menuRes, fcRes, debtRes] = await Promise.all([
       fetch('/api/mysql/transactions').then(r => r.ok ? r.json() : []),

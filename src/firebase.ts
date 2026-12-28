@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
+import { IS_STATIC_HOSTING } from './utils/cloudSync';
 
 // Firebase Configuration with .env override support
 const activeFirebaseConfig = {
@@ -66,16 +67,18 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
       const activeSheetId = localStorage.getItem('aruskas_sheet_id') || '1RG8LIT_hzbNl3ru6mCbUSH_P3oqN6yaHqAhUotPSpUc';
       const activeSheetName = localStorage.getItem('aruskas_sheet_name') || 'Dasbor Arus Kas Keuangan';
       const activeSheetUrl = localStorage.getItem('aruskas_sheet_url') || `https://docs.google.com/spreadsheets/d/${activeSheetId}/edit?gid=0#gid=0`;
-      fetch('/api/auth/shared-token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accessToken: cachedAccessToken,
-          spreadsheetId: activeSheetId,
-          spreadsheetName: activeSheetName,
-          spreadsheetUrl: activeSheetUrl
-        })
-      }).catch(() => {});
+      if (!IS_STATIC_HOSTING) {
+        fetch('/api/auth/shared-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accessToken: cachedAccessToken,
+            spreadsheetId: activeSheetId,
+            spreadsheetName: activeSheetName,
+            spreadsheetUrl: activeSheetUrl
+          })
+        }).catch(() => {});
+      }
     } catch {}
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {

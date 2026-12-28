@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { initAuth, googleSignIn, getAccessToken, logout } from "./firebase";
 import {
+  IS_STATIC_HOSTING,
   loadCloudSlot,
   saveCloudSlot,
   flushOfflineSyncQueue,
@@ -222,15 +223,17 @@ const resolveSharedGoogleToken = async (): Promise<string | null> => {
     return null;
   };
 
-  try {
-    const resp = await fetch("/api/auth/shared-token");
-    if (resp.ok) {
-      const data = await resp.json();
-      const tok = applySharedAuthData(data);
-      if (tok) return tok;
+  if (!IS_STATIC_HOSTING) {
+    try {
+      const resp = await fetch("/api/auth/shared-token");
+      if (resp.ok) {
+        const data = await resp.json();
+        const tok = applySharedAuthData(data);
+        if (tok) return tok;
+      }
+    } catch {
+      // ignore network errors
     }
-  } catch {
-    // ignore network errors
   }
 
   try {
@@ -618,11 +621,13 @@ export default function App() {
             spreadsheetUrl: sheetUrl,
           };
           localStorage.setItem("aruskas_google_access_token", activeToken);
-          fetch("/api/auth/shared-token", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(authPayload),
-          }).catch(() => {});
+          if (!IS_STATIC_HOSTING) {
+            fetch("/api/auth/shared-token", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(authPayload),
+            }).catch(() => {});
+          }
           saveCloudSlot("auth_token", authPayload).catch(() => {});
         }
         setToken(activeToken);
@@ -1180,11 +1185,13 @@ export default function App() {
           spreadsheetName: sheetName,
           spreadsheetUrl: sheetUrl,
         };
-        fetch("/api/auth/shared-token", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(authPayload),
-        }).catch(() => {});
+        if (!IS_STATIC_HOSTING) {
+          fetch("/api/auth/shared-token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(authPayload),
+          }).catch(() => {});
+        }
         saveCloudSlot("auth_token", authPayload).catch(() => {});
 
         if (chosenRole === "barista") {
@@ -1251,15 +1258,17 @@ export default function App() {
       localStorage.setItem("aruskas_sheet_name", "Dasbor Arus Kas Keuangan");
       localStorage.setItem("aruskas_sheet_url", sheet.url);
 
-      fetch("/api/auth/shared-token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          spreadsheetId: sheet.id,
-          spreadsheetName: "Dasbor Arus Kas Keuangan",
-          spreadsheetUrl: sheet.url,
-        }),
-      }).catch(() => {});
+      if (!IS_STATIC_HOSTING) {
+        fetch("/api/auth/shared-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            spreadsheetId: sheet.id,
+            spreadsheetName: "Dasbor Arus Kas Keuangan",
+            spreadsheetUrl: sheet.url,
+          }),
+        }).catch(() => {});
+      }
 
       setFoundSheetInfo(null);
     } catch (err: any) {
@@ -1281,15 +1290,17 @@ export default function App() {
     localStorage.setItem("aruskas_sheet_name", name);
     localStorage.setItem("aruskas_sheet_url", url);
 
-    fetch("/api/auth/shared-token", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        spreadsheetId: id,
-        spreadsheetName: name,
-        spreadsheetUrl: url,
-      }),
-    }).catch(() => {});
+    if (!IS_STATIC_HOSTING) {
+      fetch("/api/auth/shared-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          spreadsheetId: id,
+          spreadsheetName: name,
+          spreadsheetUrl: url,
+        }),
+      }).catch(() => {});
+    }
 
     setFoundSheetInfo(null);
   };
@@ -1675,7 +1686,7 @@ export default function App() {
         <div className="sm:mx-auto sm:w-full sm:max-w-xl text-center z-10 px-4">
           <div className="inline-flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-2.5 shadow-xl mb-3.5 border-2 border-emerald-300/40">
             <img
-              src="/basco-logo.png"
+              src="./basco-logo.png"
               alt="Basco Logo"
               className="h-full w-full object-contain"
             />
