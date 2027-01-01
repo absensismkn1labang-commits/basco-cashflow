@@ -40,6 +40,7 @@ import { SHOPPING_LIST_STORAGE_KEY, DEFAULT_SHOPPING_ITEMS, computeShoppingMetri
 import { SNACK_FOOD_STORAGE_KEY, DEFAULT_SNACK_FOOD_ITEMS, computeSnackFoodAlerts } from '../utils/snackFoodData';
 import { AppRole } from '../types';
 import { fetchMySqlStatus, retryMySqlConnection, MySqlStatusInfo } from '../utils/mysqlSync';
+import { IS_STATIC_HOSTING } from '../utils/cloudSync';
 
 export type TabType = 'dashboard' | 'employee_tasks' | 'calendar_notes' | 'notes_calculator' | 'barista_schedule' | 'jatah_absensi' | 'omset_cogs' | 'cogs' | 'snack_food_stock' | 'shopping_report' | 'categories' | 'fixed_cost' | 'debt_tracker' | 'ai_chat' | 'usage_history';
 
@@ -576,50 +577,27 @@ export default function Sidebar({
                     <button
                       key={item.id}
                       onClick={() => handleItemClick(item.id)}
-                      className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-between group cursor-pointer ${
+                      className={`w-full text-left px-3 py-2 rounded-lg text-[13px] transition-colors flex items-center justify-between group cursor-pointer ${
                         isActive
-                          ? 'bg-[#059669] text-white font-extrabold border border-white/20 shadow-xs'
-                          : 'text-white/90 hover:text-white hover:bg-white/10'
+                          ? 'bg-[#059669] text-white font-semibold'
+                          : 'text-white/85 hover:text-white hover:bg-white/10 font-medium'
                       }`}
                     >
-                      <div className="flex items-center space-x-3 min-w-0">
-                        <div className={`p-1.5 rounded-lg shrink-0 transition-colors ${
-                          isActive
-                            ? 'bg-white/20 text-white'
-                            : 'bg-white/10 text-white group-hover:bg-white/20'
-                        }`}>
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="truncate">
-                          <div className="leading-tight truncate flex items-center space-x-1.5">
-                            <span className={isActive ? 'font-black text-white' : 'font-semibold text-white'}>{item.label}</span>
-                          </div>
-                          {item.description && (
-                            <p className={`text-[10px] truncate mt-0.5 ${
-                              isActive ? 'text-white/90 font-medium' : 'text-emerald-100/75'
-                            }`}>
-                              {item.description}
-                            </p>
-                          )}
-                        </div>
+                      <div className="flex items-center space-x-2.5 min-w-0">
+                        <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-white/75 group-hover:text-white'}`} />
+                        <span className="truncate">{item.label}</span>
                       </div>
 
                       {item.badge ? (
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-black uppercase tracking-wider shrink-0 ml-2 ${
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 ml-2 ${
                           item.badgeColor === 'rose'
-                            ? 'bg-rose-500 text-white animate-pulse'
+                            ? 'bg-rose-500 text-white'
                             : isActive
-                            ? item.highlight
-                              ? 'bg-slate-950 text-amber-300'
-                              : 'bg-amber-400 text-slate-950'
-                            : item.highlight
-                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                            : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-white/10 text-emerald-100'
                         }`}>
                           {item.badge}
                         </span>
-                      ) : isActive ? (
-                        <ChevronRight className={`h-4 w-4 shrink-0 ${item.highlight ? 'text-slate-950' : 'text-amber-400'}`} />
                       ) : null}
                     </button>
                   );
@@ -650,24 +628,17 @@ export default function Sidebar({
                     onOpenBackupModal();
                     onCloseMobile();
                   }}
-                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-800 rounded-xl text-xs font-bold transition group cursor-pointer"
+                  className="w-full flex items-center space-x-2.5 px-3 py-2 bg-white/5 hover:bg-white/10 text-white/90 hover:text-white border border-white/10 rounded-lg text-xs font-medium transition group cursor-pointer"
                 >
-                  <div className="flex items-center space-x-2.5">
-                    <div className="p-1.5 bg-amber-500/10 text-amber-400 rounded-lg group-hover:bg-amber-500/20 transition">
-                      <FileJson className="h-4 w-4" />
-                    </div>
-                    <span>Backup & Restore JSON</span>
-                  </div>
-                  <span className="text-[9px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded font-mono font-bold">
-                    v2.5
-                  </span>
+                  <FileJson className="h-4 w-4 text-amber-300 shrink-0" />
+                  <span>Backup &amp; Restore JSON</span>
                 </button>
               )}
             </div>
           )}
 
-          {/* MySQL Database Connection Card */}
-          {userRole === 'owner' && (
+          {/* MySQL Database Connection Card (only shown when backend is active) */}
+          {userRole === 'owner' && !IS_STATIC_HOSTING && (
             isCollapsed ? (
               <div className="pt-1 flex flex-col items-center">
                 <button

@@ -2514,12 +2514,9 @@ export default function App() {
               </button>
 
               <div className="min-w-0">
-                <h1 className="text-sm sm:text-base font-black text-slate-900 truncate leading-tight flex items-center space-x-2">
-                  <span>{currentTabInfo.title}</span>
+                <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate leading-tight">
+                  {currentTabInfo.title}
                 </h1>
-                <p className="text-[10.5px] text-slate-500 font-medium truncate hidden sm:block">
-                  {currentTabInfo.subtitle}
-                </p>
               </div>
             </div>
 

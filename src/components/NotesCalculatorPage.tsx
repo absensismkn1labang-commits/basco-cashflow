@@ -561,27 +561,15 @@ export default function NotesCalculatorPage({
       )}
 
       {/* Header & Toolbar */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 bg-amber-100 text-amber-800 rounded-xl border border-amber-200 shrink-0">
-            <StickyNote className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-black text-slate-900">Notes &amp; Kalkulator</h2>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                {storeState.notes.length} Catatan
-              </span>
-              {lastSyncTime && (
-                <span className="text-[10.5px] text-slate-400 font-semibold">
-                  • Sinkron {lastSyncTime}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Catatan cepat &amp; kalkulator kertas ke bawah (Scratchpad) yang otomatis tersimpan ke Google Sheets &amp; Cloud.
-            </p>
-          </div>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <StickyNote className="h-5 w-5 text-amber-600 shrink-0" />
+          <span className="text-sm font-bold text-slate-900">{storeState.notes.length} Catatan</span>
+          {lastSyncTime && (
+            <span className="text-xs text-slate-400">
+              • Sinkron {lastSyncTime}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

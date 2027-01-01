@@ -2030,136 +2030,82 @@ export default function Dashboard({
         </div>
       )}
 
-      {/* CORE FINANCIALS GRID (COLORED CARDS) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-5">
+      {/* CORE FINANCIALS GRID */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         
-        {/* TOTAL DEBIT (PEMASUKAN) */}
-        <div className="bg-emerald-50/80 p-5 rounded-2xl border border-emerald-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="text-[10.5px] font-bold text-emerald-800/80 uppercase tracking-widest block">
-                Total Debit
-              </span>
-              <span className="text-[10px] font-semibold text-emerald-700/80">
-                (Uang Masuk)
-              </span>
-            </div>
-            <span className="text-[10px] font-semibold text-emerald-800 bg-white/80 px-2 py-0.5 rounded-full border border-emerald-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
-              {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
-            </span>
-          </div>
-          <h3 className="text-2xl font-black text-emerald-950 truncate mt-2">
+        {/* TOTAL DEBIT */}
+        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 border-t-4 border-t-emerald-500 flex flex-col justify-between min-h-[108px]">
+          <span className="text-xs font-semibold text-slate-500">
+            Total Pemasukan
+          </span>
+          <h3 className="text-xl sm:text-2xl font-bold text-slate-900 truncate mt-2 tabular-nums">
             {formatRupiah(filteredStats.totalDebit)}
           </h3>
-          <div className="w-full h-1.5 rounded-full bg-emerald-200/70 mt-3 overflow-hidden">
-            <div className="w-3/4 h-full rounded-full bg-emerald-500"></div>
-          </div>
         </div>
 
-        {/* TOTAL KREDIT (PENGELUARAN) */}
-        <div className="bg-rose-50/80 p-5 rounded-2xl border border-rose-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="text-[10.5px] font-bold text-rose-800/80 uppercase tracking-widest block">
-                Total Kredit
-              </span>
-              <span className="text-[10px] font-semibold text-rose-700/80">
-                (Uang Keluar)
-              </span>
-            </div>
-            <span className="text-[10px] font-semibold text-rose-800 bg-white/80 px-2 py-0.5 rounded-full border border-rose-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
-              {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
-            </span>
-          </div>
-          <h3 className="text-2xl font-black text-rose-700 truncate mt-2">
+        {/* TOTAL KREDIT */}
+        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 border-t-4 border-t-rose-500 flex flex-col justify-between min-h-[108px]">
+          <span className="text-xs font-semibold text-slate-500">
+            Total Pengeluaran
+          </span>
+          <h3 className="text-xl sm:text-2xl font-bold text-rose-700 truncate mt-2 tabular-nums">
             {formatRupiah(filteredStats.totalKredit)}
           </h3>
-          <div className="w-full h-1.5 rounded-full bg-rose-200/70 mt-3 overflow-hidden">
-            <div className="w-1/2 h-full rounded-full bg-rose-500"></div>
-          </div>
         </div>
 
         {/* SALDO BERSIH */}
-        <div className="bg-sky-50/80 p-5 rounded-2xl border border-sky-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="text-[10.5px] font-bold text-sky-900/80 uppercase tracking-widest block">
-                Saldo Bersih
-              </span>
-              <span className="text-[10px] font-semibold text-sky-700/80">
-                (Selisih Kas)
-              </span>
-            </div>
-            <span className="text-[10px] font-semibold text-sky-800 bg-white/80 px-2 py-0.5 rounded-full border border-sky-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
-              {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
-            </span>
-          </div>
-          <h3 className={`text-2xl font-black truncate mt-2 ${filteredStats.saldo < 0 ? 'text-rose-700' : 'text-sky-950'}`}>
+        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 border-t-4 border-t-sky-500 flex flex-col justify-between min-h-[108px]">
+          <span className="text-xs font-semibold text-slate-500">
+            Saldo Bersih
+          </span>
+          <h3 className={`text-xl sm:text-2xl font-bold truncate mt-2 tabular-nums ${filteredStats.saldo < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
             {formatRupiah(filteredStats.saldo)}
           </h3>
-          <div className="w-full h-1.5 rounded-full bg-sky-200/70 mt-3 overflow-hidden">
-            <div className="w-1/2 h-full rounded-full bg-sky-500"></div>
-          </div>
         </div>
 
         {/* TOTAL MENU TERJUAL & MARGIN */}
-        <div className="bg-amber-50/80 p-5 rounded-2xl border border-amber-200/80 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold text-amber-900/80 uppercase tracking-widest">
-              Menu Terjual
-            </span>
-            <span className="text-[10px] font-semibold text-amber-900 bg-white/80 px-2 py-0.5 rounded-full border border-amber-200/80 truncate max-w-[110px]" title={selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}>
-              {selectedMonth === 'all' ? 'Semua Waktu' : selectedMonth}
-            </span>
-          </div>
+        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 border-t-4 border-t-amber-500 flex flex-col justify-between min-h-[108px]">
+          <span className="text-xs font-semibold text-slate-500">
+            Menu Terjual
+          </span>
           <div className="mt-2">
-            <h3 className="text-2xl font-black text-amber-950 truncate">
-              {monthlyMenuSalesStats.totalCups.toLocaleString('id-ID')} <span className="text-sm font-bold text-amber-800/80">Porsi</span>
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 truncate tabular-nums">
+              {monthlyMenuSalesStats.totalCups.toLocaleString('id-ID')} <span className="text-sm font-medium text-slate-500">Porsi</span>
             </h3>
-            <div className="mt-1 flex items-center justify-between gap-1.5 text-[11px]">
-              <span className="text-amber-900/80 font-medium truncate">
-                Margin: <strong className="text-emerald-700">{formatRupiah(monthlyMenuSalesStats.grossMarginRp)}</strong>
+            <div className="mt-1 flex items-center justify-between gap-1.5 text-xs text-slate-500">
+              <span className="truncate">
+                Margin <strong className="text-emerald-700">{formatRupiah(monthlyMenuSalesStats.grossMarginRp)}</strong>
               </span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                monthlyMenuSalesStats.grossMarginPct >= 50
-                  ? 'bg-white/90 text-emerald-700 border border-emerald-200/80'
-                  : 'bg-white/90 text-amber-800 border border-amber-200/80'
-              }`}>
+              <span className="font-semibold text-slate-700 shrink-0 tabular-nums">
                 {monthlyMenuSalesStats.grossMarginPct.toFixed(1)}%
               </span>
             </div>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-amber-200/70 mt-3 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-amber-500 transition-all duration-300"
-              style={{ width: `${Math.min(100, Math.max(0, monthlyMenuSalesStats.grossMarginPct))}%` }}
-            />
-          </div>
         </div>
 
         {/* TOTAL KAS BESAR / SALDO KESELURUHAN */}
-        <div className="bg-indigo-50/85 p-5 rounded-2xl border border-indigo-200/90 shadow-2xs flex flex-col justify-between min-h-[124px] transition-colors">
+        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 border-t-4 border-t-indigo-500 flex flex-col justify-between min-h-[108px]">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[10.5px] font-bold text-indigo-900/85 uppercase tracking-widest truncate">
+            <span className="text-xs font-semibold text-slate-500 truncate">
               Total Kas Besar
             </span>
             <select
               value={kasBesarYear}
               onChange={(e) => setKasBesarYear(e.target.value)}
               aria-label="Pilih Tahun Total Kas Besar"
-              className="text-[10px] font-bold text-indigo-900 bg-white/90 px-2 py-0.5 rounded-full border border-indigo-200 focus:outline-none focus:border-indigo-400 cursor-pointer shrink-0"
+              className="text-[11px] font-semibold text-slate-700 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200 focus:outline-none focus:border-indigo-400 cursor-pointer shrink-0"
             >
               <option value="all">Semua Tahun</option>
               {availableKasBesarYears.map((yr) => (
-                <option key={yr} value={String(yr)}>Tahun {yr}</option>
+                <option key={yr} value={String(yr)}>{yr}</option>
               ))}
             </select>
           </div>
           <div className="mt-2">
-            <h3 className={`text-2xl font-black truncate ${kasBesarStats.saldo < 0 ? 'text-rose-700' : 'text-indigo-950'}`}>
+            <h3 className={`text-xl sm:text-2xl font-bold truncate tabular-nums ${kasBesarStats.saldo < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
               {formatRupiah(kasBesarStats.saldo)}
             </h3>
-            <div className="mt-1 flex items-center justify-between gap-1 text-[10px] font-semibold text-indigo-900/80">
+            <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-slate-500 tabular-nums">
               <span className="truncate" title={`Total Debit: ${formatRupiah(kasBesarStats.totalDebit)}`}>
                 D: <strong className="text-emerald-700">{formatRupiah(kasBesarStats.totalDebit)}</strong>
               </span>
@@ -2168,83 +2114,53 @@ export default function Dashboard({
               </span>
             </div>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[10px] text-indigo-700/90 font-semibold">
-            <span>{kasBesarYear === 'all' ? 'Gabungan seluruh bulan' : `Gabungan bulan ${kasBesarYear}`}</span>
-            <span>{kasBesarStats.count} trx</span>
-          </div>
         </div>
 
       </div>
 
       {/* TARGET OMSET BULANAN & PROGRESS BAR CARD */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 md:p-6 shadow-2xs relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-100">
-          <div className="flex items-start gap-3">
-            <div className={`p-2.5 rounded-xl shrink-0 ${
-              monthlyOmsetMetrics.isAchieved 
-                ? 'bg-emerald-100 text-emerald-800' 
-                : 'bg-indigo-50 text-indigo-700'
+      <div className="bg-white rounded-xl border border-slate-200 p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Target className={`h-5 w-5 shrink-0 ${monthlyOmsetMetrics.isAchieved ? 'text-emerald-600' : 'text-indigo-600'}`} />
+            <h3 className="text-base font-bold text-slate-900">
+              Target Omset
+            </h3>
+            {selectedMonth === 'all' && (
+              <button
+                type="button"
+                onClick={() => handleMonthSelect(monthlyOmsetMetrics.monthLabel)}
+                className="text-xs font-semibold text-indigo-700 hover:underline cursor-pointer"
+              >
+                Fokus ke {monthlyOmsetMetrics.monthLabel} →
+              </button>
+            )}
+            <span className={`text-xs px-2 py-0.5 rounded-md font-semibold ${
+              monthlyOmsetMetrics.isAchieved
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-700'
             }`}>
-              <Target className="h-6 w-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-black text-slate-900 tracking-tight">
-                  Target Omset Bulanan: {monthlyOmsetMetrics.monthLabel}
-                </h3>
-                {selectedMonth === 'all' && (
-                  <button
-                    type="button"
-                    onClick={() => handleMonthSelect(monthlyOmsetMetrics.monthLabel)}
-                    className="text-[10px] font-bold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100 transition"
-                    title={`Klik untuk memfokuskan seluruh kartu dashboard ke bulan ${monthlyOmsetMetrics.monthLabel}`}
-                  >
-                    Fokuskan dashboard ke {monthlyOmsetMetrics.monthLabel} →
-                  </button>
-                )}
-                <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-black tracking-wider uppercase inline-flex items-center gap-1 ${
-                  monthlyOmsetMetrics.isAchieved
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : monthlyOmsetMetrics.progressPercent >= 75
-                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                      : 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                }`}>
-                  {monthlyOmsetMetrics.isAchieved ? (
-                    <>
-                      <Award className="h-3 w-3 text-emerald-700" />
-                      Target Tercapai!
-                    </>
-                  ) : (
-                    <>
-                      <Zap className="h-3 w-3 text-indigo-600" />
-                      Pencapaian {monthlyOmsetMetrics.progressPercent}%
-                    </>
-                  )}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                Pencapaian penerimaan kas/penjualan kotor vs target penjualan yang ditetapkan untuk periode {monthlyOmsetMetrics.monthLabel}
-              </p>
-            </div>
+              {monthlyOmsetMetrics.isAchieved ? 'Tercapai' : `${monthlyOmsetMetrics.progressPercent}%`}
+            </span>
           </div>
 
           {/* Quick Target Editor */}
           <div className="flex items-center gap-2 self-start lg:self-center">
             {isEditingTargetOmset ? (
-              <div className="flex items-center gap-2 bg-slate-50 p-1.5 rounded-xl border border-slate-300">
-                <span className="text-xs font-bold text-slate-500 pl-2">Rp</span>
+              <div className="flex items-center gap-2 bg-slate-50 p-1.5 rounded-lg border border-slate-300">
+                <span className="text-xs font-semibold text-slate-500 pl-1.5">Rp</span>
                 <input
                   type="text"
                   value={tempTargetOmset}
                   onChange={(e) => setTempTargetOmset(e.target.value)}
                   placeholder="Target (Rp)"
-                  className="w-32 sm:w-36 text-xs font-extrabold text-slate-900 bg-white border border-slate-300 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-32 sm:w-36 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   autoFocus
                 />
                 <button
                   type="button"
                   onClick={handleSaveTargetOmset}
-                  className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-lg transition cursor-pointer flex items-center gap-1"
+                  className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-md transition cursor-pointer flex items-center gap-1"
                 >
                   <Check className="h-3.5 w-3.5" />
                   <span>Simpan</span>
@@ -2252,7 +2168,7 @@ export default function Dashboard({
                 <button
                   type="button"
                   onClick={() => setIsEditingTargetOmset(false)}
-                  className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-lg transition cursor-pointer"
+                  className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs rounded-md transition cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -2264,173 +2180,131 @@ export default function Dashboard({
                   setTempTargetOmset(String(targetOmsetBulanan));
                   setIsEditingTargetOmset(true);
                 }}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 transition cursor-pointer flex items-center gap-1.5"
-                title="Klik untuk mengubah nilai target omset bulanan"
+                className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg border border-slate-200 transition cursor-pointer flex items-center gap-1.5"
               >
                 <Edit2 className="h-3 w-3 text-slate-500" />
-                <span>Atur Target ({formatRupiah(targetOmsetBulanan)})</span>
+                <span>Ubah Target</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Big Progress Bar Visualization */}
-        <div className="mt-5 space-y-2">
-          <div className="flex justify-between items-baseline text-xs font-bold">
+        {/* Progress Bar */}
+        <div className="mt-4 space-y-2">
+          <div className="flex justify-between items-baseline text-xs">
             <div className="flex items-baseline gap-2">
-              <span className="text-slate-500 font-semibold">Omset Terkumpul:</span>
-              <span className="text-xl font-black text-slate-900 font-mono tracking-tight">
+              <span className="text-slate-500">Terkumpul</span>
+              <span className="text-lg font-bold text-slate-900 tabular-nums">
                 {formatRupiah(monthlyOmsetMetrics.actualDebit)}
               </span>
             </div>
             <div className="flex items-baseline gap-2 text-right">
-              <span className="text-slate-500 font-semibold">Target:</span>
-              <span className="text-lg font-black text-indigo-700 font-mono">
+              <span className="text-slate-500">Target</span>
+              <span className="text-base font-bold text-indigo-700 tabular-nums">
                 {formatRupiah(monthlyOmsetMetrics.target)}
               </span>
             </div>
           </div>
 
-          {/* Graphical Progress Track */}
-          <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden p-0.5 relative shadow-inner">
+          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-700 ease-out relative ${
+              className={`h-full rounded-full transition-all duration-500 ${
                 monthlyOmsetMetrics.isAchieved
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                  ? 'bg-emerald-500'
                   : monthlyOmsetMetrics.progressPercent >= 75
-                    ? 'bg-gradient-to-r from-amber-500 to-emerald-500'
-                    : monthlyOmsetMetrics.progressPercent >= 40
-                      ? 'bg-gradient-to-r from-indigo-500 to-amber-500'
-                      : 'bg-gradient-to-r from-indigo-600 to-indigo-400'
+                    ? 'bg-amber-500'
+                    : 'bg-indigo-600'
               }`}
               style={{ width: `${Math.min(monthlyOmsetMetrics.progressPercent, 100)}%` }}
             />
           </div>
-
-          {/* Sub-markers under progress bar */}
-          <div className="flex justify-between text-[10px] text-slate-400 font-bold px-1">
-            <span>0%</span>
-            <span>25%</span>
-            <span>50%</span>
-            <span>75%</span>
-            <span className="font-extrabold text-slate-600">100% (Target)</span>
-          </div>
         </div>
 
-        {/* 4 Informative Operational Metrics */}
+        {/* 4 Operational Metrics */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-100">
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-              Persentase Capaian
-            </span>
-            <span className={`text-base font-black font-mono mt-0.5 block ${
+          <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-xs font-medium text-slate-500 block">Capaian</span>
+            <span className={`text-base font-bold tabular-nums mt-0.5 block ${
               monthlyOmsetMetrics.isAchieved ? 'text-emerald-700' : 'text-indigo-700'
             }`}>
               {monthlyOmsetMetrics.progressPercent}%
             </span>
-            <span className="text-[9px] text-slate-500 font-medium">
-              {monthlyOmsetMetrics.isAchieved ? 'Melampaui target' : `${(100 - monthlyOmsetMetrics.progressPercent).toFixed(1)}% lagi menuju 100%`}
-            </span>
           </div>
 
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-              Kekurangan Omset
-            </span>
-            <span className={`text-base font-black font-mono mt-0.5 block ${
+          <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-xs font-medium text-slate-500 block">Kekurangan</span>
+            <span className={`text-base font-bold tabular-nums mt-0.5 block ${
               monthlyOmsetMetrics.remaining === 0 ? 'text-emerald-700' : 'text-amber-700'
             }`}>
-              {monthlyOmsetMetrics.remaining === 0 ? 'Lunas (0)' : formatRupiah(monthlyOmsetMetrics.remaining)}
-            </span>
-            <span className="text-[9px] text-slate-500 font-medium">
-              {monthlyOmsetMetrics.remaining === 0 ? 'Target terpenuhi sempurna' : 'Nominal selisih target'}
+              {monthlyOmsetMetrics.remaining === 0 ? 'Rp 0' : formatRupiah(monthlyOmsetMetrics.remaining)}
             </span>
           </div>
 
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-              Rata-rata Harian
-            </span>
-            <span className="text-base font-black font-mono text-slate-900 mt-0.5 block">
+          <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-xs font-medium text-slate-500 block">Rata-rata Harian</span>
+            <span className="text-base font-bold tabular-nums text-slate-900 mt-0.5 block">
               {formatRupiah(monthlyOmsetMetrics.currentDailyAverage)}
             </span>
-            <span className="text-[9px] text-slate-500 font-medium">
-              Berjalan {monthlyOmsetMetrics.currentDay} dari {monthlyOmsetMetrics.totalDaysInMonth} hari
-            </span>
           </div>
 
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-              {monthlyOmsetMetrics.daysRemaining > 0 ? 'Target Harian Sisa' : 'Proyeksi Akhir Bulan'}
+          <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-xs font-medium text-slate-500 block">
+              {monthlyOmsetMetrics.daysRemaining > 0 ? 'Target / Hari Sisa' : 'Proyeksi Akhir'}
             </span>
-            <span className={`text-base font-black font-mono mt-0.5 block ${
-              monthlyOmsetMetrics.isAchieved ? 'text-emerald-700' : 'text-indigo-900'
+            <span className={`text-base font-bold tabular-nums mt-0.5 block ${
+              monthlyOmsetMetrics.isAchieved ? 'text-emerald-700' : 'text-slate-900'
             }`}>
               {monthlyOmsetMetrics.daysRemaining > 0 
                 ? (monthlyOmsetMetrics.dailyTargetNeeded > 0 ? formatRupiah(monthlyOmsetMetrics.dailyTargetNeeded) : 'Tercapai')
                 : formatRupiah(monthlyOmsetMetrics.projectedOmset)}
             </span>
-            <span className="text-[9px] text-slate-500 font-medium">
-              {monthlyOmsetMetrics.daysRemaining > 0 
-                ? `Per hari s/d ${monthlyOmsetMetrics.daysRemaining} hari sisa` 
-                : 'Berdasarkan ritme saat ini'}
-            </span>
           </div>
         </div>
       </div>
 
-      {/* RINGKASAN HUTANG & EVALUASI KELAYAKAN AI */}
+      {/* RINGKASAN HUTANG */}
       {debtDashboardSummary && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 shadow-xs relative overflow-hidden" id="dashboard-debt-overview-card">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
-                <CreditCard className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base font-black text-slate-900 tracking-tight">
-                    Liabilitas & Kalkulasi Hutang Cafe
-                  </h3>
-                  {debtDashboardSummary.urgentAlertsCount > 0 ? (
-                    <span className="text-[10px] px-2.5 py-0.5 rounded-full font-black tracking-wider uppercase bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-1 animate-pulse">
-                      <Clock className="h-3 w-3" />
-                      {debtDashboardSummary.urgentAlertsCount} Jatuh Tempo
-                    </span>
-                  ) : (
-                    <span className="text-[10px] px-2.5 py-0.5 rounded-full font-black tracking-wider uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                      {debtDashboardSummary.activeDebtsCount} Hutang Aktif
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Pemantauan kewajiban cicilan bulanan, tanggal pembayaran & analisis kesehatan rasio berhutang
-                </p>
-              </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-5" id="dashboard-debt-overview-card">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <CreditCard className="h-5 w-5 text-amber-600 shrink-0" />
+              <h3 className="text-base font-bold text-slate-900">
+                Hutang &amp; Cicilan
+              </h3>
+              {debtDashboardSummary.urgentAlertsCount > 0 ? (
+                <span className="text-xs px-2 py-0.5 rounded-md font-semibold bg-rose-50 text-rose-700 border border-rose-200 inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  {debtDashboardSummary.urgentAlertsCount} Jatuh Tempo
+                </span>
+              ) : (
+                <span className="text-xs px-2 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-600">
+                  {debtDashboardSummary.activeDebtsCount} Aktif
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
               {debtDashboardSummary.metrics.safetyStatus === 'safe' ? (
-                <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                  <span>AI: Aman Berhutang</span>
-                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold inline-flex items-center gap-1">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Aman
+                </span>
               ) : debtDashboardSummary.metrics.safetyStatus === 'caution' ? (
-                <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold inline-flex items-center gap-1.5">
-                  <ShieldAlert className="h-4 w-4 text-amber-600" />
-                  <span>AI: Waspada Cicilan</span>
-                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold inline-flex items-center gap-1">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Waspada
+                </span>
               ) : (
-                <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold inline-flex items-center gap-1.5">
-                  <ShieldAlert className="h-4 w-4 text-rose-600" />
-                  <span>AI: Bahaya / Beban Berat</span>
-                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold inline-flex items-center gap-1">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Beban Berat
+                </span>
               )}
 
               {onNavigateToDebt && (
                 <button
                   onClick={onNavigateToDebt}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold tracking-tight transition-colors shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
                   id="btn-goto-debt-tracker"
                 >
                   <span>Kelola Hutang</span>
@@ -2442,72 +2316,55 @@ export default function Dashboard({
 
           {/* Metrics Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">
-                Cicilan Bulanan
-              </span>
-              <span className="text-base md:text-lg font-black font-mono text-slate-900 mt-1 block">
+            <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+              <span className="text-xs font-medium text-slate-500 block">Cicilan / Bulan</span>
+              <span className="text-base font-bold tabular-nums text-slate-900 mt-0.5 block">
                 {formatRupiah(debtDashboardSummary.metrics.totalMonthlyInstallment)}
               </span>
-              <span className="text-[10px] text-slate-500 font-medium">
-                {debtDashboardSummary.metrics.debtToRevenueRatio.toFixed(1)}% dari omset bulanan
+              <span className="text-[11px] text-slate-500">
+                {debtDashboardSummary.metrics.debtToRevenueRatio.toFixed(1)}% omset
               </span>
             </div>
 
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">
-                Kewajiban Tahunan
-              </span>
-              <span className="text-base md:text-lg font-black font-mono text-slate-900 mt-1 block">
+            <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+              <span className="text-xs font-medium text-slate-500 block">Kewajiban / Tahun</span>
+              <span className="text-base font-bold tabular-nums text-slate-900 mt-0.5 block">
                 {formatRupiah(debtDashboardSummary.metrics.totalAnnualInstallment)}
               </span>
-              <span className="text-[10px] text-slate-500 font-medium">
-                Proyeksi 12 bulan ke depan
-              </span>
             </div>
 
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">
-                Sisa Pokok Hutang
-              </span>
-              <span className="text-base md:text-lg font-black font-mono text-rose-600 mt-1 block">
+            <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+              <span className="text-xs font-medium text-slate-500 block">Sisa Pokok</span>
+              <span className="text-base font-bold tabular-nums text-rose-600 mt-0.5 block">
                 {formatRupiah(debtDashboardSummary.metrics.totalRemaining)}
               </span>
-              <span className="text-[10px] text-slate-500 font-medium">
-                Dari {debtDashboardSummary.activeDebtsCount} pos pinjaman aktif
-              </span>
             </div>
 
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block">
-                Free Cash Flow / Sisa Laba
-              </span>
-              <span className={`text-base md:text-lg font-black font-mono mt-1 block ${
+            <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200/80">
+              <span className="text-xs font-medium text-slate-500 block">Sisa Laba Bersih</span>
+              <span className={`text-base font-bold tabular-nums mt-0.5 block ${
                 debtDashboardSummary.metrics.freeCashFlowAfterDebt >= 0 ? 'text-emerald-600' : 'text-rose-600'
               }`}>
                 {formatRupiah(debtDashboardSummary.metrics.freeCashFlowAfterDebt)}
-              </span>
-              <span className="text-[10px] text-slate-500 font-medium">
-                Laba bersih setelah cicilan
               </span>
             </div>
           </div>
 
           {/* Urgent Payment Notification Banner if any */}
           {debtDashboardSummary.urgentAlerts.length > 0 && (
-            <div className="mt-4 p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
+            <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-600 shrink-0" />
-                <span className="text-xs text-amber-950 font-semibold">
-                  <strong>Pengingat Tanggal Pembayaran:</strong> {debtDashboardSummary.urgentAlerts[0].debt.title} ({formatRupiah(debtDashboardSummary.urgentAlerts[0].debt.monthlyInstallment)}) – {debtDashboardSummary.urgentAlerts[0].dueStatus.label}
+                <span className="text-xs text-amber-950 font-medium">
+                  <strong>Jatuh Tempo:</strong> {debtDashboardSummary.urgentAlerts[0].debt.title} ({formatRupiah(debtDashboardSummary.urgentAlerts[0].debt.monthlyInstallment)}) – {debtDashboardSummary.urgentAlerts[0].dueStatus.label}
                 </span>
               </div>
               {onNavigateToDebt && (
                 <button
                   onClick={onNavigateToDebt}
-                  className="text-xs font-bold text-amber-800 hover:text-amber-950 underline shrink-0 cursor-pointer"
+                  className="text-xs font-semibold text-amber-800 hover:text-amber-950 underline shrink-0 cursor-pointer"
                 >
-                  Bayar / Catat ➜
+                  Bayar →
                 </button>
               )}
             </div>
@@ -2522,31 +2379,26 @@ export default function Dashboard({
       />
 
       {/* CAFE BUSINESS KPI & RATIO PANEL */}
-      <div className="bg-amber-50 border border-amber-200 rounded p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4 border-b border-amber-200 pb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                <span>☕</span> Analisis Indikator Kinerja & Rasio Bisnis Cafe
-              </h3>
-              <span className={`text-[9px] px-2 py-0.5 rounded font-black uppercase tracking-wider border ${
-                ratioConfig.mode === 'manual'
-                  ? 'bg-amber-200/80 text-amber-900 border-amber-400'
-                  : 'bg-white text-slate-600 border-slate-200'
-              }`}>
-                {ratioConfig.mode === 'manual' ? 'Mode Manual Aktif' : 'Mode Otomatis AI'}
-              </span>
-            </div>
-            <p className="text-[10px] text-amber-800 font-medium mt-0.5">
-              Analisis metrik keuangan standar industri F&amp;B berdasarkan kategori <strong>Pengeluaran 1</strong> pada data terfilter (Gaji, HPP, Operasional, Omset)
-            </p>
+      <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-base font-bold text-slate-900">
+              Rasio Bisnis Cafe
+            </h3>
+            <span className={`text-xs px-2 py-0.5 rounded-md font-semibold border ${
+              ratioConfig.mode === 'manual'
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-slate-50 text-slate-600 border-slate-200'
+            }`}>
+              {ratioConfig.mode === 'manual' ? 'Manual' : 'Otomatis'}
+            </span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
             <button
               type="button"
               onClick={() => openRatioModalWithTab('custom_ratios')}
-              className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-98 text-white font-black text-xs uppercase tracking-wider rounded shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
+              className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs rounded-lg transition flex items-center space-x-1.5 cursor-pointer"
               title="Tambah rasio baru dan atur target persentasenya secara manual"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -2555,11 +2407,11 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => openRatioModalWithTab('all_table')}
-              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-98 text-white font-black text-xs uppercase tracking-wider rounded shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-lg border border-slate-200 transition flex items-center space-x-1.5 cursor-pointer"
               title="Atur pemilihan kategori rasio gaji, HPP, operasional, dll. secara manual"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Atur Kategori Rasio</span>
+              <span>Atur Kategori</span>
             </button>
           </div>
         </div>

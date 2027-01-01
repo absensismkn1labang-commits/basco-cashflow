@@ -1164,18 +1164,11 @@ export default function SnackFoodStockPage({
       )}
 
       {/* Header & Sync Toolbar */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="p-2.5 bg-sky-100 text-sky-800 rounded-xl border border-sky-200 shrink-0">
-              <Package className="h-6 w-6" />
-            </div>
-            <div>
-              <h2 className="text-lg font-black text-slate-900">Stok Snack &amp; Food (Freezer)</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Alur: <strong>1. Input Masuk Freezer</strong> → <strong>2. Auto-Potong Penjualan Kasir</strong> → <strong>3. Catat Loss / Cek Fisik Tutup Shift</strong>
-              </p>
-            </div>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Package className="h-5 w-5 text-sky-600 shrink-0" />
+            <h2 className="text-base font-bold text-slate-900">Stok Freezer</h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

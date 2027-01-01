@@ -1228,24 +1228,21 @@ export default function CalendarNotesPage({
       {/* 2. SPECIAL H-1 & D-DAY NOTIFICATION BANNER (PROMINENT ALERT) */}
       {/* ============================================================ */}
       {h1Alerts.length > 0 && isAlertBannerOpen && (
-        <div className="bg-linear-to-r from-amber-500/10 via-rose-500/10 to-amber-500/10 border-2 border-amber-400/80 rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
+        <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start space-x-3 min-w-0 flex-1 w-full">
-              <div className="p-2.5 bg-rose-500 text-white rounded-xl shadow-md shrink-0 mt-0.5">
-                <BellRing className="h-5 w-5 animate-bounce" />
+              <div className="p-2 bg-rose-500 text-white rounded-lg shrink-0 mt-0.5">
+                <BellRing className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1 w-full">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-black text-slate-900">
-                    Pengingat Kegiatan Segera (H-1 & Hari H)
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Pengingat H-1 &amp; Hari Ini
                   </h3>
-                  <span className="text-[11px] font-black bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full border border-rose-300">
-                    {h1Alerts.length} Agenda Perlu Diperhatikan
+                  <span className="text-xs font-semibold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md">
+                    {h1Alerts.length} Agenda
                   </span>
                 </div>
-                <p className="text-xs text-slate-600 font-medium mt-0.5">
-                  Berikut kegiatan yang dijadwalkan besok atau hari ini. Siapkan bahan, alat, atau dana sebelum kegiatan dimulai.
-                </p>
 
                 {/* List of alert items */}
                 <div className="mt-3 w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
@@ -1264,14 +1261,14 @@ export default function CalendarNotesPage({
                       >
                         <div>
                           <div className="flex items-center justify-between gap-1.5 mb-1">
-                            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
+                            <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
                               isTomorrow 
-                                ? 'bg-amber-500 text-slate-950 font-black animate-pulse' 
+                                ? 'bg-amber-400 text-slate-950' 
                                 : isToday 
-                                ? 'bg-rose-500 text-white font-black' 
+                                ? 'bg-rose-500 text-white' 
                                 : 'bg-slate-200 text-slate-700'
                             }`}>
-                              {isTomorrow ? 'H-1 Besok!' : isToday ? 'Hari Ini (D-Day)' : 'Terlewat'}
+                              {isTomorrow ? 'H-1 Besok' : isToday ? 'Hari Ini' : 'Terlewat'}
                             </span>
                             <span className={`text-[9.5px] font-extrabold px-1.5 py-0.5 rounded ${catStyle.badge}`}>
                               {act.kategori}
@@ -1444,12 +1441,9 @@ export default function CalendarNotesPage({
             {/* Month Header Navigation */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
               <div className="flex items-center space-x-2">
-                <h3 className="text-base sm:text-lg font-black text-slate-900 capitalize">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 capitalize">
                   {monthName}
                 </h3>
-                <span className="text-xs font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
-                  {year}
-                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
