@@ -8,6 +8,29 @@ const KV_APP_KEY = "etem1g9b";
 const KV_BASE_URL = `https://keyvalue.immanuel.co/api/KeyVal`;
 const PASTE_BASE_URL = `https://api.pastes.dev`;
 
+async function fetchWithRetry(
+  url: string,
+  init?: RequestInit,
+  attempts = 3
+): Promise<Response | null> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.ok) return res;
+      // Retry on 5xx or 429 rate-limit; stop immediately on 4xx client errors
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        return res;
+      }
+    } catch {
+      // transient network / TLS / connection reset -> retry
+    }
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 300 * (i + 1)));
+    }
+  }
+  return null;
+}
+
 export interface SharedDailySalesState {
   updatedAt: number;
   lastSelectedDate: string | null;
@@ -112,11 +135,12 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
   }
 
   let pasteKey = "";
+  let cloudSaved = false;
   let backendOk = false;
 
-  // 1. Store unlimited-size JSON blob on api.pastes.dev + pointer on keyvalue.immanuel.co
+  // 1. Store unlimited-size JSON blob on api.pastes.dev + pointer on keyvalue.immanuel.co (with auto-retry & verification)
   try {
-    const postRes = await fetch(`${PASTE_BASE_URL}/post`, {
+    const postRes = await fetchWithRetry(`${PASTE_BASE_URL}/post`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -124,18 +148,21 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
       body: JSON.stringify(payloadWithTs),
     });
 
-    if (postRes.ok) {
+    if (postRes?.ok) {
       const postJson = await postRes.json();
       if (postJson?.key) {
         pasteKey = String(postJson.key).trim();
-        await fetch(
+        const kvRes = await fetchWithRetry(
           `${KV_BASE_URL}/UpdateValue/${KV_APP_KEY}/basco_v2_${slotName}/${encodeURIComponent(pasteKey)}`,
           { method: "POST" }
         );
+        if (kvRes?.ok) {
+          cloudSaved = true;
+        }
       }
     }
   } catch {
-    // fallback to backend API below
+    // fallback to backend API / offline queue below
   }
 
   // 2. Mirror to backend API (/api/cloud-sync/:slot) - skipped on static hosting (no Node backend)
@@ -157,7 +184,7 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
     }
   }
 
-  const saved = Boolean(pasteKey || backendOk);
+  const saved = Boolean(cloudSaved || backendOk);
   if (saved) {
     clearOfflineSlot(slotName);
   } else {
@@ -197,19 +224,19 @@ export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null
   let cloudData: any = null;
   let apiData: any = null;
 
-  // 1. Try reading pointer from keyvalue.immanuel.co -> JSON from api.pastes.dev
+  // 1. Try reading pointer from keyvalue.immanuel.co -> JSON from api.pastes.dev (with auto-retry)
   try {
-    const ptrRes = await fetch(
+    const ptrRes = await fetchWithRetry(
       `${KV_BASE_URL}/GetValue/${KV_APP_KEY}/basco_v2_${slotName}?_t=${Date.now()}`,
       { cache: "no-store" }
     );
-    if (ptrRes.ok) {
+    if (ptrRes?.ok) {
       const rawPtr = (await ptrRes.text()).replace(/"/g, "").trim();
       if (rawPtr && rawPtr !== "null" && rawPtr.length >= 4 && rawPtr.length <= 40 && !rawPtr.includes(" ")) {
-        const pasteRes = await fetch(`${PASTE_BASE_URL}/${encodeURIComponent(rawPtr)}`, {
+        const pasteRes = await fetchWithRetry(`${PASTE_BASE_URL}/${encodeURIComponent(rawPtr)}`, {
           cache: "no-store",
         });
-        if (pasteRes.ok) {
+        if (pasteRes?.ok) {
           cloudData = await pasteRes.json();
         }
       }

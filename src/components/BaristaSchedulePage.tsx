@@ -292,9 +292,10 @@ export default function BaristaSchedulePage({
         Number(payrollAdjSlot?.updatedAt || 0)
       );
 
-      // If local edits are newer than cloud/remote AND local actually has schedules, keep local data & push it up!
+      // Only push local up if there is an active unsynced edit in this session that is newer than Cloud
       if (
         !isManual &&
+        hasPendingSyncRef.current &&
         localUpdatedAt > 0 &&
         localUpdatedAt > remoteUpdatedAt &&
         latestSchedulesRef.current.length > 0

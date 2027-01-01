@@ -1,7 +1,7 @@
 import { AppFullBackupData, Transaction, Barista, ShiftMaster, BaristaScheduleEntry } from '../types';
 import { STORAGE_KEYS, DEFAULT_BARISTAS, DEFAULT_SHIFTS } from './baristaScheduleData';
 import { saveCloudSlot } from './cloudSync';
-import { saveCalendarNotesToSheet } from '../sheetsService';
+import { saveCalendarNotesToSheet, saveFullBaristaDataToSheet } from '../sheetsService';
 import { SNACK_FOOD_STORAGE_KEY } from './snackFoodData';
 import { NOTES_CALCULATOR_STORAGE_KEY } from './notesCalculatorData';
 import { EMPLOYEE_TASKS_STORAGE_KEY } from './employeeTaskData';
@@ -389,13 +389,14 @@ export async function restoreAllAppDataWithCloudSync(
     (Array.isArray(backupData.schedules) && backupData.schedules.length > 0)
   ) {
     tasks.push(
-      saveCloudSlot('barista_schedule', {
-        baristas: backupData.baristas || DEFAULT_BARISTAS,
-        shifts: backupData.shifts || DEFAULT_SHIFTS,
-        schedules: backupData.schedules || [],
-        updatedAt: now,
-      })
-        .then((s) => { if (s) syncedModules.push('Jadwal Barista'); })
+      saveFullBaristaDataToSheet(
+        activeSheetId,
+        backupData.schedules || [],
+        backupData.baristas || DEFAULT_BARISTAS,
+        backupData.shifts || DEFAULT_SHIFTS,
+        activeToken
+      )
+        .then(() => { syncedModules.push('Jadwal Barista'); })
         .catch(() => {})
     );
   }

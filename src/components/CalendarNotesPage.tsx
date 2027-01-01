@@ -194,7 +194,7 @@ export default function CalendarNotesPage({
     };
   }, [spreadsheetId, token]);
 
-  // Load from Cloud & Google Sheets with timestamp guard
+  // Load from Cloud FIRST (primary source), fallback to Google Sheets backup if Cloud is empty
   const loadCalendarNotesFromCloud = useCallback(async (isManual = false) => {
     setIsLoadingCloud(true);
     try {
@@ -202,38 +202,61 @@ export default function CalendarNotesPage({
       const cloudSlot = await loadCloudSlot<{ items?: CalendarNoteActivity[]; updatedAt?: number }>('calendar_notes');
       const remoteUpdatedAt = Number(cloudSlot?.updatedAt || 0);
 
-      // If local data was modified more recently than cloud/remote, keep local & push it up!
-      if (!isManual && localUpdatedAt > 0 && localUpdatedAt > remoteUpdatedAt) {
+      // Only push local up if there is an active unsynced edit in this session that is newer than Cloud
+      if (!isManual && hasPendingSyncRef.current && localUpdatedAt > 0 && localUpdatedAt > remoteUpdatedAt) {
         await saveCalendarNotesToSheet(spreadsheetId || '', latestActivitiesRef.current, token || '');
         const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
         setLastSyncTime(timeStr);
         return;
       }
 
-      const remoteData = (cloudSlot?.items && cloudSlot.items.length > 0)
-        ? cloudSlot.items
-        : (spreadsheetId ? await fetchCalendarNotesFromSheet(spreadsheetId, token || '') : null);
+      // 1. Primary source: Cloud Sync
+      let remoteData: CalendarNoteActivity[] | null =
+        cloudSlot?.items && Array.isArray(cloudSlot.items) && cloudSlot.items.length > 0
+          ? cloudSlot.items
+          : null;
+      let loadedFromSheetBackup = false;
+
+      // 2. Secondary backup: Google Sheets (only if Cloud has no data yet)
+      if (!remoteData && spreadsheetId) {
+        const sheetData = await fetchCalendarNotesFromSheet(spreadsheetId, token || '');
+        if (sheetData && sheetData.length > 0) {
+          remoteData = sheetData;
+          loadedFromSheetBackup = true;
+        }
+      }
 
       if (remoteData && remoteData.length > 0) {
         isApplyingRemoteRef.current = true;
         setActivities(remoteData);
-        localStorage.setItem(CALENDAR_NOTES_STORAGE_KEY, JSON.stringify(remoteData));
-        if (remoteUpdatedAt > 0) {
-          localStorage.setItem(CALENDAR_NOTES_UPDATED_AT_KEY, String(remoteUpdatedAt));
-        }
+        try {
+          localStorage.setItem(CALENDAR_NOTES_STORAGE_KEY, JSON.stringify(remoteData));
+          if (remoteUpdatedAt > 0) {
+            localStorage.setItem(CALENDAR_NOTES_UPDATED_AT_KEY, String(remoteUpdatedAt));
+          }
+        } catch {}
         setTimeout(() => { isApplyingRemoteRef.current = false; }, 100);
+
+        // If recovered from Google Sheet backup because Cloud was empty, re-seed Cloud immediately
+        if (loadedFromSheetBackup) {
+          saveCalendarNotesToSheet(spreadsheetId || '', remoteData, token || '').catch(() => {});
+        }
+
         const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
         setLastSyncTime(timeStr);
         if (isManual) {
-          showSyncToast(`Berhasil memuat ${remoteData.length} data agenda kalender dari Cloud / Google Sheets!`, 'success');
+          showSyncToast(
+            `Berhasil memuat ${remoteData.length} agenda kalender dari ${loadedFromSheetBackup ? 'Backup Google Sheets' : 'Cloud'}!`,
+            'success'
+          );
         }
       } else if (isManual) {
-        showSyncToast('Terhubung ke Google Sheets. Belum ada catatan agenda yang tersimpan di spreadsheet.', 'info');
+        showSyncToast('Terhubung ke Cloud & Google Sheets. Belum ada catatan agenda yang tersimpan.', 'info');
       }
     } catch (err: any) {
       console.warn('Could not load calendar notes from cloud:', err);
       if (isManual) {
-        showSyncToast('Gagal memuat data dari Google Sheets. Pastikan koneksi internet aktif.', 'error');
+        showSyncToast('Gagal memuat data dari Cloud / Google Sheets. Pastikan koneksi internet aktif.', 'error');
       }
     } finally {
       setIsLoadingCloud(false);
