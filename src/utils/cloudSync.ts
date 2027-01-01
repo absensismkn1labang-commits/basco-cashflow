@@ -9,14 +9,27 @@ export const IS_STATIC_HOSTING = import.meta.env.VITE_RELATIVE_BASE === "true";
 const FIRESTORE_COLLECTION = "basco_slots";
 const FIRESTORE_CHUNK_THRESHOLD = 700_000; // bytes (~700 KB safe threshold below 1 MB Firestore doc limit)
 const FIRESTORE_CHUNK_SIZE = 550_000; // chars per chunk
+const FIRESTORE_TIMEOUT_MS = 3500;
 
 const KV_APP_KEY = "etem1g9b";
 const KV_BASE_URL = `https://keyvalue.immanuel.co/api/KeyVal`;
 const PASTE_BASE_URL = `https://api.pastes.dev`;
 
 let firestoreWarned = false;
+let firestoreCooldownUntil = 0;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
+    promise.then(
+      (val) => { clearTimeout(timer); resolve(val); },
+      (err) => { clearTimeout(timer); reject(err); }
+    );
+  });
+}
 
 async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promise<boolean> {
+  if (Date.now() < firestoreCooldownUntil) return false;
   try {
     // Strip any undefined values cleanly so Firestore never rejects the payload
     const jsonStr = JSON.stringify(payloadWithTs);
@@ -28,30 +41,43 @@ async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promis
       for (let i = 0; i < jsonStr.length; i += FIRESTORE_CHUNK_SIZE) {
         chunks.push(jsonStr.slice(i, i + FIRESTORE_CHUNK_SIZE));
       }
-      await Promise.all(
-        chunks.map((chunkStr, idx) =>
-          setDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`), {
-            chunkIndex: idx,
-            data: chunkStr,
-            updatedAt,
-          })
-        )
+      await withTimeout(
+        Promise.all(
+          chunks.map((chunkStr, idx) =>
+            setDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`), {
+              chunkIndex: idx,
+              data: chunkStr,
+              updatedAt,
+            })
+          )
+        ),
+        FIRESTORE_TIMEOUT_MS,
+        "Firestore chunk write"
       );
-      await setDoc(mainRef, {
-        __chunked: true,
-        chunkCount: chunks.length,
-        updatedAt,
-      });
+      await withTimeout(
+        setDoc(mainRef, {
+          __chunked: true,
+          chunkCount: chunks.length,
+          updatedAt,
+        }),
+        FIRESTORE_TIMEOUT_MS,
+        "Firestore index write"
+      );
     } else {
       const cleanObj = JSON.parse(jsonStr);
-      await setDoc(mainRef, {
-        __chunked: false,
-        updatedAt,
-        payload: cleanObj,
-      });
+      await withTimeout(
+        setDoc(mainRef, {
+          __chunked: false,
+          updatedAt,
+          payload: cleanObj,
+        }),
+        FIRESTORE_TIMEOUT_MS,
+        "Firestore write"
+      );
     }
     return true;
   } catch (err: any) {
+    firestoreCooldownUntil = Date.now() + 60_000; // cooldown 60s before retrying Firestore
     if (!firestoreWarned) {
       firestoreWarned = true;
       console.warn(
@@ -64,8 +90,13 @@ async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promis
 }
 
 async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | null> {
+  if (Date.now() < firestoreCooldownUntil) return null;
   try {
-    const mainSnap = await getDoc(doc(db, FIRESTORE_COLLECTION, slotName));
+    const mainSnap = await withTimeout(
+      getDoc(doc(db, FIRESTORE_COLLECTION, slotName)),
+      FIRESTORE_TIMEOUT_MS,
+      "Firestore read"
+    );
     if (!mainSnap.exists()) return null;
 
     const docData = mainSnap.data();
@@ -73,10 +104,14 @@ async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | nul
 
     if (docData.__chunked && Number(docData.chunkCount) > 0) {
       const count = Number(docData.chunkCount);
-      const chunkSnaps = await Promise.all(
-        Array.from({ length: count }, (_, idx) =>
-          getDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`))
-        )
+      const chunkSnaps = await withTimeout(
+        Promise.all(
+          Array.from({ length: count }, (_, idx) =>
+            getDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`))
+          )
+        ),
+        FIRESTORE_TIMEOUT_MS,
+        "Firestore chunk read"
       );
       if (chunkSnaps.some((s) => !s.exists())) return null;
       const fullJson = chunkSnaps.map((s) => String(s.data()?.data || "")).join("");
@@ -88,6 +123,7 @@ async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | nul
     }
     return docData as T;
   } catch (err: any) {
+    firestoreCooldownUntil = Date.now() + 60_000; // cooldown 60s so UI never lags
     if (!firestoreWarned) {
       firestoreWarned = true;
       console.warn(

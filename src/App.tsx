@@ -633,18 +633,26 @@ export default function App() {
         setToken(activeToken);
         setAuthChecking(false);
       },
-      async () => {
-        // Pre-fetch shared Google token & sheet from backend so PIN logins on new devices immediately connect
-        await resolveSharedGoogleToken();
+      () => {
         if (!localStorage.getItem("aruskas_is_manager_mode")) {
           setUser(null);
           setToken(null);
         }
         setAuthChecking(false);
+        // Pre-fetch shared Google token in background so login screen NEVER blocks
+        resolveSharedGoogleToken().catch(() => {});
       },
     );
 
-    return () => unsubscribe();
+    // Failsafe: never stay stuck on "Memeriksa Sesi Google..."
+    const authSafetyTimer = setTimeout(() => {
+      setAuthChecking(false);
+    }, 4000);
+
+    return () => {
+      clearTimeout(authSafetyTimer);
+      unsubscribe();
+    };
   }, []);
 
   // Role Mode effect (PIN Login with Automatic Shared Google Sheet Sync)
