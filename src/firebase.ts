@@ -15,12 +15,22 @@ const activeFirebaseConfig = {
   appId: (import.meta.env.VITE_FIREBASE_APP_ID as string) || firebaseConfig.appId,
 };
 
-// Initialize Firebase App
+// Initialize Firebase App (Auth - preserves existing Google OAuth & authorized domains)
 const app = initializeApp(activeFirebaseConfig);
 export const auth = getAuth(app);
-export const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
+
+// Dedicated Firebase Firestore App (projectId: bascocashflow)
+const firestoreConfig = {
+  apiKey: (import.meta.env.VITE_FIRESTORE_API_KEY as string) || 'AIzaSyAVULUybxnu5kqk40T1FyROtamKMAZD3ek',
+  authDomain: (import.meta.env.VITE_FIRESTORE_AUTH_DOMAIN as string) || 'bascocashflow.firebaseapp.com',
+  projectId: (import.meta.env.VITE_FIRESTORE_PROJECT_ID as string) || 'bascocashflow',
+  storageBucket: (import.meta.env.VITE_FIRESTORE_STORAGE_BUCKET as string) || 'bascocashflow.firebasestorage.app',
+  messagingSenderId: (import.meta.env.VITE_FIRESTORE_MESSAGING_SENDER_ID as string) || '514853879520',
+  appId: (import.meta.env.VITE_FIRESTORE_APP_ID as string) || '1:514853879520:web:c2161d51da1c3bd0959a85',
+};
+
+const firestoreApp = initializeApp(firestoreConfig, 'basco-firestore');
+export const db = getFirestore(firestoreApp);
 
 // Configure Google OAuth Provider
 export const provider = new GoogleAuthProvider();
