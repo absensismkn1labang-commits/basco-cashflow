@@ -21,7 +21,7 @@ export default defineConfig(() => {
         output: {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
-            'vendor-firebase': ['firebase/app', 'firebase/auth'],
+            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
             'vendor-charts': ['recharts'],
             'vendor-xlsx': ['xlsx'],
             'vendor-pdf': ['jspdf', 'jspdf-autotable', 'html2canvas'],

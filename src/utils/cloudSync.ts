@@ -1,12 +1,103 @@
-// Universal Cross-Device Cloud Sync Engine
+// Universal Cross-Device Cloud Sync Engine (Firebase Firestore Primary + Auto-Migration + Google Sheets Backup)
 // Persists input data across all devices (HP, Tablet, Laptop) and all roles (Barista, Manajer, Owner)
-// even when logged in via Role Password without Google OAuth or across stateless Vercel Serverless instances.
+// directly via Firebase Firestore without requiring a Node.js backend server.
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "../firebase";
 
 export const IS_STATIC_HOSTING = import.meta.env.VITE_RELATIVE_BASE === "true";
+
+const FIRESTORE_COLLECTION = "basco_slots";
+const FIRESTORE_CHUNK_THRESHOLD = 700_000; // bytes (~700 KB safe threshold below 1 MB Firestore doc limit)
+const FIRESTORE_CHUNK_SIZE = 550_000; // chars per chunk
 
 const KV_APP_KEY = "etem1g9b";
 const KV_BASE_URL = `https://keyvalue.immanuel.co/api/KeyVal`;
 const PASTE_BASE_URL = `https://api.pastes.dev`;
+
+let firestoreWarned = false;
+
+async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promise<boolean> {
+  try {
+    // Strip any undefined values cleanly so Firestore never rejects the payload
+    const jsonStr = JSON.stringify(payloadWithTs);
+    const updatedAt = Number(payloadWithTs?.updatedAt || Date.now());
+    const mainRef = doc(db, FIRESTORE_COLLECTION, slotName);
+
+    if (jsonStr.length > FIRESTORE_CHUNK_THRESHOLD) {
+      const chunks: string[] = [];
+      for (let i = 0; i < jsonStr.length; i += FIRESTORE_CHUNK_SIZE) {
+        chunks.push(jsonStr.slice(i, i + FIRESTORE_CHUNK_SIZE));
+      }
+      await Promise.all(
+        chunks.map((chunkStr, idx) =>
+          setDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`), {
+            chunkIndex: idx,
+            data: chunkStr,
+            updatedAt,
+          })
+        )
+      );
+      await setDoc(mainRef, {
+        __chunked: true,
+        chunkCount: chunks.length,
+        updatedAt,
+      });
+    } else {
+      const cleanObj = JSON.parse(jsonStr);
+      await setDoc(mainRef, {
+        __chunked: false,
+        updatedAt,
+        payload: cleanObj,
+      });
+    }
+    return true;
+  } catch (err: any) {
+    if (!firestoreWarned) {
+      firestoreWarned = true;
+      console.warn(
+        "[CloudSync] Firestore belum aktif / gagal menulis, fallback sementara ke cloud cadangan:",
+        err?.code || err?.message || err
+      );
+    }
+    return false;
+  }
+}
+
+async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | null> {
+  try {
+    const mainSnap = await getDoc(doc(db, FIRESTORE_COLLECTION, slotName));
+    if (!mainSnap.exists()) return null;
+
+    const docData = mainSnap.data();
+    if (!docData) return null;
+
+    if (docData.__chunked && Number(docData.chunkCount) > 0) {
+      const count = Number(docData.chunkCount);
+      const chunkSnaps = await Promise.all(
+        Array.from({ length: count }, (_, idx) =>
+          getDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`))
+        )
+      );
+      if (chunkSnaps.some((s) => !s.exists())) return null;
+      const fullJson = chunkSnaps.map((s) => String(s.data()?.data || "")).join("");
+      return JSON.parse(fullJson) as T;
+    }
+
+    if (docData.payload !== undefined) {
+      return docData.payload as T;
+    }
+    return docData as T;
+  } catch (err: any) {
+    if (!firestoreWarned) {
+      firestoreWarned = true;
+      console.warn(
+        "[CloudSync] Firestore belum aktif / gagal membaca, fallback sementara ke cloud cadangan:",
+        err?.code || err?.message || err
+      );
+    }
+    return null;
+  }
+}
 
 async function fetchWithRetry(
   url: string,
@@ -134,38 +225,44 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
     return false;
   }
 
+  let firestoreSaved = false;
   let pasteKey = "";
-  let cloudSaved = false;
+  let legacyCloudSaved = false;
   let backendOk = false;
 
-  // 1. Store unlimited-size JSON blob on api.pastes.dev + pointer on keyvalue.immanuel.co (with auto-retry & verification)
-  try {
-    const postRes = await fetchWithRetry(`${PASTE_BASE_URL}/post`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payloadWithTs),
-    });
+  // 1. PRIMARY: Save to Firebase Firestore (fast, reliable, auto-chunked if >700KB)
+  firestoreSaved = await saveSlotToFirestore(slotName, payloadWithTs);
 
-    if (postRes?.ok) {
-      const postJson = await postRes.json();
-      if (postJson?.key) {
-        pasteKey = String(postJson.key).trim();
-        const kvRes = await fetchWithRetry(
-          `${KV_BASE_URL}/UpdateValue/${KV_APP_KEY}/basco_v2_${slotName}/${encodeURIComponent(pasteKey)}`,
-          { method: "POST" }
-        );
-        if (kvRes?.ok) {
-          cloudSaved = true;
+  // 2. FALLBACK: Only use legacy pastes.dev + keyvalue.immanuel.co if Firestore failed (e.g. not enabled yet)
+  if (!firestoreSaved) {
+    try {
+      const postRes = await fetchWithRetry(`${PASTE_BASE_URL}/post`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payloadWithTs),
+      });
+
+      if (postRes?.ok) {
+        const postJson = await postRes.json();
+        if (postJson?.key) {
+          pasteKey = String(postJson.key).trim();
+          const kvRes = await fetchWithRetry(
+            `${KV_BASE_URL}/UpdateValue/${KV_APP_KEY}/basco_v2_${slotName}/${encodeURIComponent(pasteKey)}`,
+            { method: "POST" }
+          );
+          if (kvRes?.ok) {
+            legacyCloudSaved = true;
+          }
         }
       }
+    } catch {
+      // fallback to backend API / offline queue below
     }
-  } catch {
-    // fallback to backend API / offline queue below
   }
 
-  // 2. Mirror to backend API (/api/cloud-sync/:slot) - skipped on static hosting (no Node backend)
+  // 3. Mirror to backend API (/api/cloud-sync/:slot) - skipped on static hosting (no Node backend)
   if (!IS_STATIC_HOSTING) {
     try {
       const backendRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}`, {
@@ -184,7 +281,7 @@ export async function saveCloudSlot(slotName: string, data: any): Promise<boolea
     }
   }
 
-  const saved = Boolean(cloudSaved || backendOk);
+  const saved = Boolean(firestoreSaved || legacyCloudSaved || backendOk);
   if (saved) {
     clearOfflineSlot(slotName);
   } else {
@@ -221,10 +318,17 @@ export async function flushOfflineSyncQueue(
 }
 
 export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null> {
-  let cloudData: any = null;
+  // 1. PRIMARY: Read directly from Firebase Firestore
+  const firestoreData = await loadSlotFromFirestore<T>(slotName);
+  if (firestoreData) {
+    return firestoreData;
+  }
+
+  // 2. AUTO-MIGRATION FALLBACK: If slot does not exist in Firestore yet, read from legacy cloud
+  //    (keyvalue.immanuel.co + api.pastes.dev) and automatically migrate it into Firestore!
+  let legacyCloudData: any = null;
   let apiData: any = null;
 
-  // 1. Try reading pointer from keyvalue.immanuel.co -> JSON from api.pastes.dev (with auto-retry)
   try {
     const ptrRes = await fetchWithRetry(
       `${KV_BASE_URL}/GetValue/${KV_APP_KEY}/basco_v2_${slotName}?_t=${Date.now()}`,
@@ -237,7 +341,7 @@ export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null
           cache: "no-store",
         });
         if (pasteRes?.ok) {
-          cloudData = await pasteRes.json();
+          legacyCloudData = await pasteRes.json();
         }
       }
     }
@@ -245,7 +349,7 @@ export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null
     // fallback to backend API below
   }
 
-  // 2. Also check backend mirror (/api/cloud-sync/:slot) - skipped on static hosting
+  // 3. Also check backend mirror (/api/cloud-sync/:slot) - skipped on static hosting
   if (!IS_STATIC_HOSTING) {
     try {
       const apiRes = await fetch(`/api/cloud-sync/${encodeURIComponent(slotName)}?_t=${Date.now()}`, {
@@ -262,10 +366,22 @@ export async function loadCloudSlot<T = any>(slotName: string): Promise<T | null
     }
   }
 
-  if (cloudData && apiData) {
-    return (cloudData.updatedAt || 0) >= (apiData.updatedAt || 0) ? cloudData : apiData;
+  const migrated =
+    legacyCloudData && apiData
+      ? (legacyCloudData.updatedAt || 0) >= (apiData.updatedAt || 0)
+        ? legacyCloudData
+        : apiData
+      : legacyCloudData || apiData || null;
+
+  // Automatically copy legacy cloud data into Firestore in the background so future reads come straight from Firestore
+  if (migrated) {
+    saveSlotToFirestore(slotName, {
+      ...migrated,
+      updatedAt: migrated.updatedAt || Date.now(),
+    }).catch(() => {});
   }
-  return cloudData || apiData || null;
+
+  return migrated;
 }
 
 // Helper for local patch cache of Daily Sales

@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { IS_STATIC_HOSTING } from './utils/cloudSync';
+
+const IS_STATIC_HOSTING = import.meta.env.VITE_RELATIVE_BASE === 'true';
 
 // Firebase Configuration with .env override support
 const activeFirebaseConfig = {
@@ -16,6 +18,9 @@ const activeFirebaseConfig = {
 // Initialize Firebase App
 const app = initializeApp(activeFirebaseConfig);
 export const auth = getAuth(app);
+export const db = firebaseConfig.firestoreDatabaseId
+  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+  : getFirestore(app);
 
 // Configure Google OAuth Provider
 export const provider = new GoogleAuthProvider();
