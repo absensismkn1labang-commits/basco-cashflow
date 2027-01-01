@@ -1,5 +1,20 @@
 import { AppFullBackupData, Transaction, Barista, ShiftMaster, BaristaScheduleEntry } from '../types';
 import { STORAGE_KEYS, DEFAULT_BARISTAS, DEFAULT_SHIFTS } from './baristaScheduleData';
+import { saveCloudSlot } from './cloudSync';
+import { saveCalendarNotesToSheet } from '../sheetsService';
+import { SNACK_FOOD_STORAGE_KEY } from './snackFoodData';
+import { NOTES_CALCULATOR_STORAGE_KEY } from './notesCalculatorData';
+import { EMPLOYEE_TASKS_STORAGE_KEY } from './employeeTaskData';
+
+function safeSetLocalStorage(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn(`[BackupRestore] Gagal menyimpan kunci ${key} ke localStorage:`, err);
+    return false;
+  }
+}
 
 export function collectAllAppData(inMemoryTransactions?: Transaction[], inMemoryCategories?: string[]): AppFullBackupData {
   // 1. Transactions
@@ -116,9 +131,28 @@ export function collectAllAppData(inMemoryTransactions?: Transaction[], inMemory
     if (sl) shoppingList = JSON.parse(sl);
   } catch {}
 
+  // 12. Employee Tasks, Snack & Food Freezer, Notes & Kalkulator
+  let employeeTasks: any[] = [];
+  try {
+    const et = localStorage.getItem(EMPLOYEE_TASKS_STORAGE_KEY);
+    if (et) employeeTasks = JSON.parse(et);
+  } catch {}
+
+  let snackFoodStock: any = null;
+  try {
+    const sf = localStorage.getItem(SNACK_FOOD_STORAGE_KEY);
+    if (sf) snackFoodStock = JSON.parse(sf);
+  } catch {}
+
+  let notesCalculator: any = null;
+  try {
+    const nc = localStorage.getItem(NOTES_CALCULATOR_STORAGE_KEY);
+    if (nc) notesCalculator = JSON.parse(nc);
+  } catch {}
+
   const backupData: AppFullBackupData = {
     appName: 'Basco Cashflow & Cafe Management',
-    version: '2.5.0',
+    version: '2.6.0',
     exportedAt: new Date().toISOString(),
     transactions: txList,
     categories: catList,
@@ -135,7 +169,10 @@ export function collectAllAppData(inMemoryTransactions?: Transaction[], inMemory
     fixedCosts: fixedCosts,
     debts: debtList,
     shoppingItems: shoppingList,
-    notes: 'Full database snapshot including transactions, barista schedules, calendar activities, COGS recipes, debt records, and Sheet 4 shopping list.'
+    employeeTasks: employeeTasks,
+    snackFoodStock: snackFoodStock || undefined,
+    notesCalculator: notesCalculator || undefined,
+    notes: 'Full database snapshot including transactions, barista schedules, calendar activities, COGS recipes, debt records, Sheet 4 shopping list, employee tasks, snack/food stock, and notes & calculator.'
   };
 
   return backupData;
@@ -249,57 +286,176 @@ export function parseAndValidateBackupJson(jsonString: string): { data: AppFullB
 }
 
 export function restoreAllAppData(backupData: AppFullBackupData): boolean {
-  try {
-    if (backupData.transactions && Array.isArray(backupData.transactions)) {
-      localStorage.setItem('aruskas_manager_transactions', JSON.stringify(backupData.transactions));
+  const now = Date.now();
+  let restoredAny = false;
+
+  // Priority 1: Restore critical & smaller modules first so localStorage quota never blocks them
+  if (backupData.calendarActivities && Array.isArray(backupData.calendarActivities)) {
+    if (safeSetLocalStorage('basco_calendar_notes_activities', JSON.stringify(backupData.calendarActivities))) {
+      restoredAny = true;
     }
-    if (backupData.categories && Array.isArray(backupData.categories)) {
-      localStorage.setItem('aruskas_categories', JSON.stringify(backupData.categories));
-    }
-    if (backupData.baristas && Array.isArray(backupData.baristas)) {
-      localStorage.setItem(STORAGE_KEYS.BARISTAS, JSON.stringify(backupData.baristas));
-    }
-    if (backupData.shifts && Array.isArray(backupData.shifts)) {
-      localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(backupData.shifts));
-    }
-    if (backupData.schedules && Array.isArray(backupData.schedules)) {
-      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(backupData.schedules));
-    }
-    if (backupData.cogsMenuCatalog && Array.isArray(backupData.cogsMenuCatalog)) {
-      localStorage.setItem('aruskas_cogs_page_menu_catalog', JSON.stringify(backupData.cogsMenuCatalog));
-    }
-    if (backupData.cogsIngredients && Array.isArray(backupData.cogsIngredients)) {
-      localStorage.setItem('aruskas_cogs_ingredients', JSON.stringify(backupData.cogsIngredients));
-    }
-    if (backupData.cogsDailySales && Array.isArray(backupData.cogsDailySales)) {
-      localStorage.setItem('aruskas_cogs_page_daily_sales', JSON.stringify(backupData.cogsDailySales));
-    }
-    if (backupData.cogsBiaya && Array.isArray(backupData.cogsBiaya)) {
-      localStorage.setItem('aruskas_cogs_page_biaya', JSON.stringify(backupData.cogsBiaya));
-    }
-    if (backupData.cogsIncomingBatches && Array.isArray(backupData.cogsIncomingBatches)) {
-      localStorage.setItem('aruskas_cogs_incoming_batches', JSON.stringify(backupData.cogsIncomingBatches));
-    }
-    if (backupData.calendarActivities && Array.isArray(backupData.calendarActivities)) {
-      localStorage.setItem('basco_calendar_notes_activities', JSON.stringify(backupData.calendarActivities));
-    }
-    if (backupData.fixedCosts && Array.isArray(backupData.fixedCosts)) {
-      localStorage.setItem('aruskas_fixed_costs', JSON.stringify(backupData.fixedCosts));
-    }
-    if (backupData.debts && Array.isArray(backupData.debts)) {
-      localStorage.setItem('aruskas_debt_records', JSON.stringify(backupData.debts));
-    }
-    if (backupData.shoppingItems && Array.isArray(backupData.shoppingItems)) {
-      localStorage.setItem('basco_shopping_list_sheet4', JSON.stringify(backupData.shoppingItems));
-    }
-    if (backupData.stockOpnameDrafts && typeof backupData.stockOpnameDrafts === 'object') {
-      Object.entries(backupData.stockOpnameDrafts).forEach(([k, v]) => {
-        localStorage.setItem(k, JSON.stringify(v));
-      });
-    }
-    return true;
-  } catch (error) {
-    console.error("Restore failed:", error);
-    return false;
+    safeSetLocalStorage('basco_calendar_notes_updated_at', String(now));
   }
+  if (backupData.baristas && Array.isArray(backupData.baristas)) {
+    if (safeSetLocalStorage(STORAGE_KEYS.BARISTAS, JSON.stringify(backupData.baristas))) restoredAny = true;
+  }
+  if (backupData.shifts && Array.isArray(backupData.shifts)) {
+    if (safeSetLocalStorage(STORAGE_KEYS.SHIFTS, JSON.stringify(backupData.shifts))) restoredAny = true;
+  }
+  if (backupData.schedules && Array.isArray(backupData.schedules)) {
+    if (safeSetLocalStorage(STORAGE_KEYS.SCHEDULES, JSON.stringify(backupData.schedules))) restoredAny = true;
+  }
+  if (backupData.categories && Array.isArray(backupData.categories)) {
+    if (safeSetLocalStorage('aruskas_categories', JSON.stringify(backupData.categories))) restoredAny = true;
+  }
+  if (backupData.fixedCosts && Array.isArray(backupData.fixedCosts)) {
+    if (safeSetLocalStorage('aruskas_fixed_costs', JSON.stringify(backupData.fixedCosts))) restoredAny = true;
+  }
+  if (backupData.debts && Array.isArray(backupData.debts)) {
+    if (safeSetLocalStorage('aruskas_debt_records', JSON.stringify(backupData.debts))) restoredAny = true;
+  }
+  if (backupData.shoppingItems && Array.isArray(backupData.shoppingItems)) {
+    if (safeSetLocalStorage('basco_shopping_list_sheet4', JSON.stringify(backupData.shoppingItems))) restoredAny = true;
+  }
+  if (backupData.employeeTasks && Array.isArray(backupData.employeeTasks)) {
+    if (safeSetLocalStorage(EMPLOYEE_TASKS_STORAGE_KEY, JSON.stringify(backupData.employeeTasks))) restoredAny = true;
+  }
+  if (backupData.snackFoodStock && typeof backupData.snackFoodStock === 'object') {
+    if (safeSetLocalStorage(SNACK_FOOD_STORAGE_KEY, JSON.stringify(backupData.snackFoodStock))) restoredAny = true;
+  }
+  if (backupData.notesCalculator && typeof backupData.notesCalculator === 'object') {
+    if (safeSetLocalStorage(NOTES_CALCULATOR_STORAGE_KEY, JSON.stringify(backupData.notesCalculator))) restoredAny = true;
+  }
+  if (backupData.cogsIncomingBatches && Array.isArray(backupData.cogsIncomingBatches)) {
+    if (safeSetLocalStorage('aruskas_cogs_incoming_batches', JSON.stringify(backupData.cogsIncomingBatches))) restoredAny = true;
+  }
+  if (backupData.cogsIngredients && Array.isArray(backupData.cogsIngredients)) {
+    if (safeSetLocalStorage('aruskas_cogs_ingredients', JSON.stringify(backupData.cogsIngredients))) restoredAny = true;
+  }
+  if (backupData.cogsBiaya && Array.isArray(backupData.cogsBiaya)) {
+    if (safeSetLocalStorage('aruskas_cogs_page_biaya', JSON.stringify(backupData.cogsBiaya))) restoredAny = true;
+  }
+  if (backupData.cogsMenuCatalog && Array.isArray(backupData.cogsMenuCatalog)) {
+    if (safeSetLocalStorage('aruskas_cogs_page_menu_catalog', JSON.stringify(backupData.cogsMenuCatalog))) restoredAny = true;
+  }
+  if (backupData.stockOpnameDrafts && typeof backupData.stockOpnameDrafts === 'object') {
+    Object.entries(backupData.stockOpnameDrafts).forEach(([k, v]) => {
+      if (safeSetLocalStorage(k, JSON.stringify(v))) restoredAny = true;
+    });
+  }
+
+  // Priority 2: Large datasets last so they cannot block smaller modules if quota is near limit
+  if (backupData.cogsDailySales && Array.isArray(backupData.cogsDailySales)) {
+    if (safeSetLocalStorage('aruskas_cogs_page_daily_sales', JSON.stringify(backupData.cogsDailySales))) restoredAny = true;
+  }
+  if (backupData.transactions && Array.isArray(backupData.transactions)) {
+    if (safeSetLocalStorage('aruskas_manager_transactions', JSON.stringify(backupData.transactions))) restoredAny = true;
+  }
+
+  return restoredAny;
+}
+
+/**
+ * Restore local data AND immediately sync restored modules to Cloud Sync (and Google Sheets when available)
+ * so reloading the page will NEVER overwrite restored data with older cloud/sheet state.
+ */
+export async function restoreAllAppDataWithCloudSync(
+  backupData: AppFullBackupData,
+  options?: { spreadsheetId?: string | null; token?: string | null }
+): Promise<{ ok: boolean; syncedModules: string[] }> {
+  const ok = restoreAllAppData(backupData);
+  if (!ok) return { ok: false, syncedModules: [] };
+
+  const now = Date.now();
+  const syncedModules: string[] = [];
+  const tasks: Promise<void>[] = [];
+
+  const activeSheetId = options?.spreadsheetId || localStorage.getItem('aruskas_sheet_id') || '';
+  const activeToken =
+    (options?.token && !options.token.endsWith('-local-token') ? options.token : '') ||
+    localStorage.getItem('aruskas_google_access_token') ||
+    '';
+
+  if (Array.isArray(backupData.calendarActivities) && backupData.calendarActivities.length > 0) {
+    tasks.push(
+      saveCalendarNotesToSheet(activeSheetId, backupData.calendarActivities, activeToken)
+        .then(() => { syncedModules.push('Catatan Kalender'); })
+        .catch(() => {})
+    );
+  }
+
+  if (
+    (Array.isArray(backupData.baristas) && backupData.baristas.length > 0) ||
+    (Array.isArray(backupData.schedules) && backupData.schedules.length > 0)
+  ) {
+    tasks.push(
+      saveCloudSlot('barista_schedule', {
+        baristas: backupData.baristas || DEFAULT_BARISTAS,
+        shifts: backupData.shifts || DEFAULT_SHIFTS,
+        schedules: backupData.schedules || [],
+        updatedAt: now,
+      })
+        .then((s) => { if (s) syncedModules.push('Jadwal Barista'); })
+        .catch(() => {})
+    );
+  }
+
+  if (Array.isArray(backupData.debts) && backupData.debts.length > 0) {
+    tasks.push(
+      saveCloudSlot('debts_records', { items: backupData.debts, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Hutang'); })
+        .catch(() => {})
+    );
+  }
+
+  if (Array.isArray(backupData.shoppingItems) && backupData.shoppingItems.length > 0) {
+    tasks.push(
+      saveCloudSlot('shopping_list', { items: backupData.shoppingItems, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Bahan Belanja'); })
+        .catch(() => {})
+    );
+  }
+
+  if (Array.isArray(backupData.fixedCosts) && backupData.fixedCosts.length > 0) {
+    tasks.push(
+      saveCloudSlot('fixed_costs', { items: backupData.fixedCosts, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Fixed Cost'); })
+        .catch(() => {})
+    );
+  }
+
+  if (Array.isArray(backupData.cogsIncomingBatches) && backupData.cogsIncomingBatches.length > 0) {
+    tasks.push(
+      saveCloudSlot('incoming_batches', { items: backupData.cogsIncomingBatches, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Barang Masuk'); })
+        .catch(() => {})
+    );
+  }
+
+  if (Array.isArray(backupData.employeeTasks) && backupData.employeeTasks.length > 0) {
+    tasks.push(
+      saveCloudSlot('employee_tasks', { items: backupData.employeeTasks, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Tugas Karyawan'); })
+        .catch(() => {})
+    );
+  }
+
+  if (backupData.snackFoodStock && typeof backupData.snackFoodStock === 'object') {
+    tasks.push(
+      saveCloudSlot('snack_food_stock', { ...backupData.snackFoodStock, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Stok Snack & Food'); })
+        .catch(() => {})
+    );
+  }
+
+  if (backupData.notesCalculator && typeof backupData.notesCalculator === 'object') {
+    tasks.push(
+      saveCloudSlot('notes_calculator', { ...backupData.notesCalculator, updatedAt: now })
+        .then((s) => { if (s) syncedModules.push('Notes & Kalkulator'); })
+        .catch(() => {})
+    );
+  }
+
+  await Promise.allSettled(tasks);
+  return { ok: true, syncedModules };
 }

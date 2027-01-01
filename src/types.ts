@@ -273,6 +273,9 @@ export interface AppFullBackupData {
   fixedCosts?: any[];
   debts?: DebtItem[];
   shoppingItems?: any[];
+  employeeTasks?: any[];
+  snackFoodStock?: any;
+  notesCalculator?: any;
   notes?: string;
 }
 

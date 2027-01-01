@@ -3982,8 +3982,10 @@ export default function BaristaSchedulePage({
         onClose={() => setIsBackupModalOpen(false)}
         transactions={transactions}
         categories={categories}
+        spreadsheetId={spreadsheetId}
+        token={token}
         onRestoreSuccess={() => {
-          showToast('Data aplikasi berhasil dipulihkan!');
+          showToast('Data aplikasi berhasil dipulihkan & disinkronkan!');
         }}
       />
 

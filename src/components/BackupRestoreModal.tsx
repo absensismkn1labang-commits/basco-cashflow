@@ -21,7 +21,7 @@ import {
   collectAllAppData, 
   downloadJsonFile, 
   parseAndValidateBackupJson, 
-  restoreAllAppData, 
+  restoreAllAppDataWithCloudSync, 
   RestoreSummary 
 } from '../utils/backupRestore';
 import { Transaction } from '../types';
@@ -31,7 +31,20 @@ interface BackupRestoreModalProps {
   onClose: () => void;
   transactions?: Transaction[];
   categories?: string[];
+  spreadsheetId?: string | null;
+  token?: string | null;
   onRestoreSuccess?: () => void;
+}
+
+function formatExportedDateSafe(iso?: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    return iso;
+  }
 }
 
 export default function BackupRestoreModal({
@@ -39,6 +52,8 @@ export default function BackupRestoreModal({
   onClose,
   transactions,
   categories,
+  spreadsheetId,
+  token,
   onRestoreSuccess
 }: BackupRestoreModalProps) {
   const [activeSubTab, setActiveSubTab] = useState<'export' | 'import'>('export');
@@ -109,17 +124,19 @@ export default function BackupRestoreModal({
       setImportError('Gagal membaca file dari perangkat Anda.');
     };
     reader.readAsText(file);
+    e.target.value = '';
   };
 
-  const handleExecuteRestore = () => {
+  const handleExecuteRestore = async () => {
     if (!parsedData) return;
 
-    const confirmMsg = "Apakah Anda yakin ingin memulihkan data dari file JSON ini? Data pada aplikasi (Transaksi, Jadwal Barista, Shift, COGS) akan diperbarui sesuai file cadangan.";
+    const confirmMsg = "Apakah Anda yakin ingin memulihkan data dari file JSON ini? Data pada aplikasi (Transaksi, Catatan Kalender, Jadwal Barista, Shift, COGS, dll.) akan diperbarui dan disinkronkan ke Cloud & Google Sheets.";
     if (!window.confirm(confirmMsg)) return;
 
     setIsRestoring(true);
-    setTimeout(() => {
-      const ok = restoreAllAppData(parsedData);
+    setImportError(null);
+    try {
+      const { ok } = await restoreAllAppDataWithCloudSync(parsedData, { spreadsheetId, token });
       setIsRestoring(false);
       if (ok) {
         setRestoreSuccess(true);
@@ -134,7 +151,10 @@ export default function BackupRestoreModal({
       } else {
         setImportError("Gagal memulihkan data ke sistem lokal.");
       }
-    }, 500);
+    } catch (err: any) {
+      setIsRestoring(false);
+      setImportError("Gagal memulihkan data: " + (err?.message || "Error tidak diketahui"));
+    }
   };
 
   return (
@@ -313,7 +333,7 @@ export default function BackupRestoreModal({
                     </span>
                     {restoreSummary.exportedAt && (
                       <span className="text-[10px] text-emerald-700 font-mono font-bold">
-                        {new Date(restoreSummary.exportedAt).toLocaleDateString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                        {formatExportedDateSafe(restoreSummary.exportedAt)}
                       </span>
                     )}
                   </div>
@@ -343,12 +363,10 @@ export default function BackupRestoreModal({
                       <span className="text-[10px] text-slate-400 block uppercase font-bold">Bahan Baku</span>
                       <span className="font-bold text-slate-900">{restoreSummary.ingredientsCount} Bahan</span>
                     </div>
-                    {restoreSummary.calendarActivitiesCount !== undefined && restoreSummary.calendarActivitiesCount > 0 && (
-                      <div className="bg-white p-2 rounded-lg border border-emerald-100">
-                        <span className="text-[10px] text-slate-400 block uppercase font-bold">Catatan Kalender</span>
-                        <span className="font-bold text-slate-900">{restoreSummary.calendarActivitiesCount} Agenda</span>
-                      </div>
-                    )}
+                    <div className="bg-white p-2 rounded-lg border border-emerald-100">
+                      <span className="text-[10px] text-slate-400 block uppercase font-bold">Catatan Kalender</span>
+                      <span className="font-bold text-slate-900">{restoreSummary.calendarActivitiesCount ?? 0} Agenda</span>
+                    </div>
                     {restoreSummary.debtsCount !== undefined && restoreSummary.debtsCount > 0 && (
                       <div className="bg-white p-2 rounded-lg border border-emerald-100">
                         <span className="text-[10px] text-slate-400 block uppercase font-bold">Catatan Hutang</span>

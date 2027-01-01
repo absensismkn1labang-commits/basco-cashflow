@@ -2966,6 +2966,8 @@ export default function App() {
             onClose={() => setIsGlobalBackupModalOpen(false)}
             transactions={transactions}
             categories={categories}
+            spreadsheetId={spreadsheetId}
+            token={token}
           />
 
           {/* Robot AI Basco Daily Intelligence Report - Floating, Draggable & Closable (Khusus Role Owner) */}
