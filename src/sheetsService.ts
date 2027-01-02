@@ -2781,7 +2781,16 @@ export async function fetchStockOpnameFromSheet(
       };
     }
 
-    return Object.keys(entries).length > 0 ? { entries, petugas } : null;
+    if (Object.keys(entries).length > 0) {
+      // Auto-seed Firestore cloud slot when recovered from Google Sheets backup
+      const existingCloud = cloudSlot && typeof cloudSlot === 'object' ? { ...cloudSlot } : { monthlyMap: {} };
+      existingCloud.monthlyMap = existingCloud.monthlyMap || {};
+      existingCloud.monthlyMap[month] = { entries, petugas, updatedAt: Date.now() };
+      existingCloud.updatedAt = Date.now();
+      saveCloudSlot('stock_opname', existingCloud).catch(() => {});
+      return { entries, petugas };
+    }
+    return null;
   } catch (error) {
     console.error("Error fetching stock opname from sheet:", error);
     return null;
