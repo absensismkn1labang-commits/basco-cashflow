@@ -32,6 +32,8 @@ import {
   BarChart2,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Utensils,
   BookOpen,
   CheckSquare,
@@ -1582,6 +1584,115 @@ export default function CogsDailySalesPage({
 
   // Daily Entry Mode: 'itemized' (Per Menu & Jatah) vs 'quick' (Total Direct Input)
   const [entryMode, setEntryMode] = useState<'itemized' | 'quick'>('itemized');
+
+  // 1-Month Sequential Daily Sales + Jatah Table State
+  const [monthlySalesTableMonth, setMonthlySalesTableMonth] = useState<string>(() => {
+    const savedDate = localStorage.getItem('aruskas_cogs_selected_date');
+    const norm = savedDate ? (normalizeDateString(savedDate) || savedDate) : '';
+    if (norm && /^\d{4}-\d{2}/.test(norm)) return norm.slice(0, 7);
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [monthlySalesShowEmptyDays, setMonthlySalesShowEmptyDays] = useState<boolean>(true);
+  const [expandedMonthlySalesDate, setExpandedMonthlySalesDate] = useState<string | null>(null);
+  const [isMinMonthlySalesTable, setIsMinMonthlySalesTable] = useState<boolean>(false);
+
+  const shiftMonthlySalesTableMonth = (delta: number) => {
+    const [yStr, mStr] = monthlySalesTableMonth.split('-');
+    const y = Number(yStr) || new Date().getFullYear();
+    const m = (Number(mStr) || 1) - 1;
+    const d = new Date(y, m + delta, 1);
+    setMonthlySalesTableMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    setExpandedMonthlySalesDate(null);
+  };
+
+  const monthlyDailySalesTableData = useMemo(() => {
+    const [yStr, mStr] = monthlySalesTableMonth.split('-');
+    const year = Number(yStr) || new Date().getFullYear();
+    const monthIdx = (Number(mStr) || 1) - 1;
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const monthPrefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+
+    const recordByDate = new Map<string, DailySalesRecord>();
+    dailySales.forEach((rec) => {
+      const norm = normalizeDateString(rec.tanggal) || rec.tanggal;
+      if (norm && norm.startsWith(monthPrefix)) {
+        recordByDate.set(norm, rec);
+      }
+    });
+
+    const dayNamesShort = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const rows: Array<{
+      dateKey: string;
+      dayNum: number;
+      dayName: string;
+      record: DailySalesRecord | null;
+      terjual: number;
+      jatah: number;
+      totalPorsi: number;
+      omset: number;
+      hpp: number;
+      labaKotor: number;
+    }> = [];
+
+    let totalTerjual = 0;
+    let totalJatah = 0;
+    let totalOmset = 0;
+    let totalHpp = 0;
+    let filledDays = 0;
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateKey = `${monthPrefix}-${String(day).padStart(2, '0')}`;
+      const rec = recordByDate.get(dateKey) || null;
+      const terjual = rec ? getEffectiveRecordCups(rec) : 0;
+      const jatah = rec && Array.isArray(rec.menuSales)
+        ? rec.menuSales.reduce((sum, ms) => sum + (Number(ms?.jatah) || 0), 0)
+        : 0;
+      const omset = rec ? (Number(rec.omset) || 0) : 0;
+      const hpp = rec ? (Number(rec.hppTotal) || 0) : 0;
+      const labaKotor = omset - hpp;
+
+      if (rec && (terjual > 0 || jatah > 0 || omset > 0)) {
+        filledDays++;
+      }
+      totalTerjual += terjual;
+      totalJatah += jatah;
+      totalOmset += omset;
+      totalHpp += hpp;
+
+      const dObj = new Date(year, monthIdx, day);
+      rows.push({
+        dateKey,
+        dayNum: day,
+        dayName: dayNamesShort[dObj.getDay()],
+        record: rec,
+        terjual,
+        jatah,
+        totalPorsi: terjual + jatah,
+        omset,
+        hpp,
+        labaKotor,
+      });
+    }
+
+    const monthLabel = new Date(year, monthIdx, 1).toLocaleDateString('id-ID', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    return {
+      monthLabel,
+      daysInMonth,
+      filledDays,
+      rows,
+      totalTerjual,
+      totalJatah,
+      totalPorsi: totalTerjual + totalJatah,
+      totalOmset,
+      totalHpp,
+      totalLabaKotor: totalOmset - totalHpp,
+    };
+  }, [dailySales, monthlySalesTableMonth]);
 
   // Form State for Itemized Daily Entry (persisted across Barista, Manager & Owner roles)
   const [selectedDate, setSelectedDate] = useState<string>(() => {
@@ -5497,7 +5608,7 @@ export default function CogsDailySalesPage({
           </div>
 
           {/* FORM INPUT CATATAN PENJUALAN & JATAH MENU HARIAN */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-6">
+          <div id="sec-form-input-sales-harian" className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
               <div className="flex items-center space-x-3">
                 <div className="p-2 bg-emerald-100 text-emerald-800 rounded-xl">
@@ -6107,6 +6218,257 @@ export default function CogsDailySalesPage({
               </form>
             )}
             </>
+            )}
+          </div>
+
+          {/* TABEL PENJUALAN HARIAN + JATAH (BERURUT 1 BULAN) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Calendar className="h-5 w-5 text-emerald-600 shrink-0" />
+                <h3 className="text-base font-bold text-slate-900">
+                  Rekap Penjualan Harian &amp; Jatah
+                </h3>
+                <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  {monthlyDailySalesTableData.filledDays}/{monthlyDailySalesTableData.daysInMonth} hari terisi
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Month Navigator */}
+                <div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => shiftMonthlySalesTableMonth(-1)}
+                    className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-white rounded-md transition cursor-pointer"
+                    title="Bulan Sebelumnya"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <input
+                    type="month"
+                    value={monthlySalesTableMonth}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setMonthlySalesTableMonth(e.target.value);
+                        setExpandedMonthlySalesDate(null);
+                      }
+                    }}
+                    className="bg-transparent px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => shiftMonthlySalesTableMonth(1)}
+                    className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-white rounded-md transition cursor-pointer"
+                    title="Bulan Berikutnya"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Toggle Show All Days vs Only Filled */}
+                <button
+                  type="button"
+                  onClick={() => setMonthlySalesShowEmptyDays((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    monthlySalesShowEmptyDays
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {monthlySalesShowEmptyDays ? 'Tampil: 1–' + monthlyDailySalesTableData.daysInMonth : 'Hanya Ada Data'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsMinMonthlySalesTable((prev) => !prev)}
+                  className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+                >
+                  <span>{isMinMonthlySalesTable ? 'Perluas' : 'Minimize'}</span>
+                  {isMinMonthlySalesTable ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            {!isMinMonthlySalesTable && (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <th className="py-2.5 px-3 whitespace-nowrap">Tanggal</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Terjual</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Jatah</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Total Porsi</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Omset</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">HPP</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Laba Kotor</th>
+                      <th className="py-2.5 px-3">Catatan</th>
+                      <th className="py-2.5 px-3 text-center whitespace-nowrap">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(() => {
+                      const visibleRows = monthlySalesShowEmptyDays
+                        ? monthlyDailySalesTableData.rows
+                        : monthlyDailySalesTableData.rows.filter(
+                            (r) => r.record && (r.terjual > 0 || r.jatah > 0 || r.omset > 0)
+                          );
+
+                      if (visibleRows.length === 0) {
+                        return (
+                          <tr>
+                            <td colSpan={9} className="py-8 text-center text-slate-400">
+                              Belum ada data penjualan pada bulan {monthlyDailySalesTableData.monthLabel}.
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return visibleRows.map((row) => {
+                        const hasData = Boolean(row.record && (row.terjual > 0 || row.jatah > 0 || row.omset > 0));
+                        const isActiveFormDate = (normalizeDateString(selectedDate) || selectedDate) === row.dateKey;
+                        const isExpanded = expandedMonthlySalesDate === row.dateKey;
+                        const activeItems = (row.record?.menuSales || []).filter(
+                          (ms) => (Number(ms.terjual) || 0) > 0 || (Number(ms.jatah) || 0) > 0
+                        );
+
+                        return (
+                          <React.Fragment key={row.dateKey}>
+                            <tr
+                              className={`transition-colors ${
+                                isActiveFormDate
+                                  ? 'bg-emerald-50/70'
+                                  : hasData
+                                  ? 'hover:bg-slate-50'
+                                  : 'text-slate-400 bg-slate-50/30 hover:bg-slate-50'
+                              }`}
+                            >
+                              <td className="py-2 px-3 whitespace-nowrap font-medium text-slate-800">
+                                <span className="inline-block w-6 font-mono font-bold text-slate-900">
+                                  {String(row.dayNum).padStart(2, '0')}
+                                </span>
+                                <span className="text-slate-500 mr-1.5">{row.dayName}</span>
+                                <span className="text-[11px] font-mono text-slate-400 hidden sm:inline">
+                                  {row.dateKey}
+                                </span>
+                                {isActiveFormDate && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-600 text-white rounded">
+                                    Aktif
+                                  </span>
+                                )}
+                              </td>
+                              <td className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${row.terjual > 0 ? 'font-bold text-emerald-700' : 'text-slate-300'}`}>
+                                {row.terjual > 0 ? row.terjual.toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${row.jatah > 0 ? 'font-bold text-amber-700' : 'text-slate-300'}`}>
+                                {row.jatah > 0 ? row.jatah.toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${row.totalPorsi > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'}`}>
+                                {row.totalPorsi > 0 ? row.totalPorsi.toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${row.omset > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'}`}>
+                                {row.omset > 0 ? `Rp ${row.omset.toLocaleString('id-ID')}` : '-'}
+                              </td>
+                              <td className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${row.hpp > 0 ? 'text-slate-600' : 'text-slate-300'}`}>
+                                {row.hpp > 0 ? `Rp ${Math.round(row.hpp).toLocaleString('id-ID')}` : '-'}
+                              </td>
+                              <td className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${
+                                hasData
+                                  ? row.labaKotor >= 0
+                                    ? 'font-semibold text-emerald-700'
+                                    : 'font-semibold text-rose-600'
+                                  : 'text-slate-300'
+                              }`}>
+                                {hasData ? `Rp ${Math.round(row.labaKotor).toLocaleString('id-ID')}` : '-'}
+                              </td>
+                              <td className="py-2 px-3 text-slate-500 max-w-[180px] truncate" title={row.record?.notes || ''}>
+                                {row.record?.notes || '-'}
+                              </td>
+                              <td className="py-2 px-3 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {activeItems.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedMonthlySalesDate(isExpanded ? null : row.dateKey)}
+                                      className="px-2 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition cursor-pointer"
+                                      title="Lihat rincian menu terjual & jatah"
+                                    >
+                                      {isExpanded ? 'Tutup' : `Rincian (${activeItems.length})`}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedDate(row.dateKey);
+                                      setIsMinFormInput(false);
+                                      document.getElementById('sec-form-input-sales-harian')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                    }}
+                                    className={`px-2 py-1 text-[11px] font-semibold rounded-md transition cursor-pointer ${
+                                      hasData
+                                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
+                                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                    }`}
+                                  >
+                                    {hasData ? 'Edit' : '+ Input'}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && activeItems.length > 0 && (
+                              <tr className="bg-slate-50/80">
+                                <td colSpan={9} className="px-4 py-3">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                    {activeItems.map((ms) => (
+                                      <div
+                                        key={`${row.dateKey}-${ms.menuId}-${ms.nama}`}
+                                        className="flex items-center justify-between bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-[11px]"
+                                      >
+                                        <span className="font-semibold text-slate-800 truncate pr-2">{ms.nama}</span>
+                                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                                          <span className="text-emerald-700 font-semibold">Jual: {ms.terjual || 0}</span>
+                                          {(ms.jatah || 0) > 0 && (
+                                            <span className="text-amber-700 font-semibold">Jatah: {ms.jatah}</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-900 text-white font-bold text-xs">
+                      <td className="py-2.5 px-3 whitespace-nowrap">Total {monthlyDailySalesTableData.monthLabel}</td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-emerald-300 whitespace-nowrap">
+                        {monthlyDailySalesTableData.totalTerjual.toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-amber-300 whitespace-nowrap">
+                        {monthlyDailySalesTableData.totalJatah.toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                        {monthlyDailySalesTableData.totalPorsi.toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                        Rp {monthlyDailySalesTableData.totalOmset.toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-slate-300 whitespace-nowrap">
+                        Rp {Math.round(monthlyDailySalesTableData.totalHpp).toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-emerald-300 whitespace-nowrap">
+                        Rp {Math.round(monthlyDailySalesTableData.totalLabaKotor).toLocaleString('id-ID')}
+                      </td>
+                      <td colSpan={2} className="py-2.5 px-3 text-right text-[11px] font-medium text-slate-300">
+                        {monthlyDailySalesTableData.filledDays} hari tercatat
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             )}
           </div>
 
