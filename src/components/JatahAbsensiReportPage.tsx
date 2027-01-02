@@ -253,6 +253,70 @@ export default function JatahAbsensiReportPage({
     };
   }, [filteredRecords]);
 
+  // Monthly Total Jatah Menu Breakdown (always aggregates full selected month)
+  const monthlyJatahMenuSummary = useMemo(() => {
+    const activeMonthKey = timeframe === 'bulanan' ? selectedMonth : selectedDate.slice(0, 7);
+    const q = searchQuery.trim().toLowerCase();
+
+    const monthRecords = records.filter((r) => {
+      if (activeMonthKey !== 'ALL' && !r.tanggal.startsWith(activeMonthKey)) return false;
+      if (selectedStaff !== 'ALL' && r.nama !== selectedStaff) return false;
+      if (selectedShift !== 'ALL' && r.shift !== selectedShift) return false;
+      if (q) {
+        const hay = `${r.nama} ${r.shift} ${r.jatahMenu} ${r.keterangan}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const menuMap = new Map<
+      string,
+      {
+        displayName: string;
+        totalKeluar: number;
+        byStaff: Map<string, number>;
+      }
+    >();
+
+    let grandTotalMenuKeluar = 0;
+
+    monthRecords.forEach((r) => {
+      if (!r.ambilJatah || !r.jatahMenu || r.jatahMenu === '-') return;
+      const parts = r.jatahMenu
+        .split(',')
+        .map((m) => m.trim())
+        .filter(Boolean);
+
+      if (parts.length === 0) return;
+
+      // If single menu entry has explicit jumlahPorsi > 1, honor it; otherwise 1 per listed item
+      const perItemQty = parts.length === 1 && r.jumlahPorsi > 1 ? r.jumlahPorsi : 1;
+
+      parts.forEach((rawName) => {
+        const key = rawName.toLowerCase();
+        const existing = menuMap.get(key) || {
+          displayName: rawName,
+          totalKeluar: 0,
+          byStaff: new Map<string, number>(),
+        };
+        existing.totalKeluar += perItemQty;
+        existing.byStaff.set(r.nama, (existing.byStaff.get(r.nama) || 0) + perItemQty);
+        menuMap.set(key, existing);
+        grandTotalMenuKeluar += perItemQty;
+      });
+    });
+
+    const items = Array.from(menuMap.values()).sort(
+      (a, b) => b.totalKeluar - a.totalKeluar || a.displayName.localeCompare(b.displayName)
+    );
+
+    return {
+      monthLabel: formatMonthLabel(activeMonthKey),
+      items,
+      grandTotalMenuKeluar,
+    };
+  }, [records, timeframe, selectedMonth, selectedDate, selectedStaff, selectedShift, searchQuery]);
+
   const handleExportCSV = () => {
     if (filteredRecords.length === 0) return;
     let csv = 'data:text/csv;charset=utf-8,';
@@ -694,6 +758,97 @@ export default function JatahAbsensiReportPage({
             </table>
           </div>
         )}
+      </div>
+
+      {/* TOTAL MENU JATAH KELUAR DALAM 1 BULAN */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Coffee className="h-5 w-5 text-amber-600 shrink-0" />
+            <h3 className="text-base font-bold text-slate-900">
+              Total Menu Jatah Keluar ({monthlyJatahMenuSummary.monthLabel})
+            </h3>
+            <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-md tabular-nums">
+              {monthlyJatahMenuSummary.items.length} Menu • {monthlyJatahMenuSummary.grandTotalMenuKeluar} Porsi
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-700 border-b border-slate-200">
+                <th className="py-2.5 px-3.5 w-12">No</th>
+                <th className="py-2.5 px-3.5">Nama Menu Jatah</th>
+                <th className="py-2.5 px-3.5 text-right w-36 bg-amber-50/70">Total Keluar</th>
+                <th className="py-2.5 px-3.5 w-40">Proporsi</th>
+                <th className="py-2.5 px-3.5">Diambil Oleh</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 font-medium">
+              {monthlyJatahMenuSummary.items.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                    Belum ada menu jatah yang keluar pada periode {monthlyJatahMenuSummary.monthLabel}.
+                  </td>
+                </tr>
+              ) : (
+                monthlyJatahMenuSummary.items.map((item, idx) => {
+                  const pct =
+                    monthlyJatahMenuSummary.grandTotalMenuKeluar > 0
+                      ? (item.totalKeluar / monthlyJatahMenuSummary.grandTotalMenuKeluar) * 100
+                      : 0;
+                  const staffBreakdown = Array.from(item.byStaff.entries())
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([staf, cnt]) => `${staf} (${cnt}x)`)
+                    .join(', ');
+
+                  return (
+                    <tr key={item.displayName} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2.5 px-3.5 font-bold text-slate-400">{idx + 1}</td>
+                      <td className="py-2.5 px-3.5 font-bold text-slate-900">{item.displayName}</td>
+                      <td className="py-2.5 px-3.5 text-right font-mono font-black text-amber-900 bg-amber-50/40 tabular-nums whitespace-nowrap">
+                        {item.totalKeluar} porsi
+                      </td>
+                      <td className="py-2.5 px-3.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
+                            <div
+                              className="h-full bg-amber-500 rounded-full"
+                              style={{ width: `${Math.min(100, pct)}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-mono font-semibold text-slate-600 tabular-nums">
+                            {pct.toFixed(1)}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3.5 text-[11px] text-slate-600">
+                        {staffBreakdown}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            {monthlyJatahMenuSummary.items.length > 0 && (
+              <tfoot>
+                <tr className="bg-slate-900 text-white font-bold text-xs">
+                  <td colSpan={2} className="py-2.5 px-3.5">
+                    Total Menu Jatah Keluar ({monthlyJatahMenuSummary.monthLabel})
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right font-mono text-amber-300 tabular-nums whitespace-nowrap">
+                    {monthlyJatahMenuSummary.grandTotalMenuKeluar} porsi
+                  </td>
+                  <td className="py-2.5 px-3.5 font-mono text-slate-300 tabular-nums">100%</td>
+                  <td className="py-2.5 px-3.5 text-[11px] font-medium text-slate-300">
+                    {monthlyJatahMenuSummary.items.length} jenis menu
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
       </div>
     </div>
   );
