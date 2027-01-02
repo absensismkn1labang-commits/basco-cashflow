@@ -8,15 +8,13 @@ export const IS_STATIC_HOSTING = import.meta.env.VITE_RELATIVE_BASE === "true";
 
 const FIRESTORE_COLLECTION = "basco_slots";
 const FIRESTORE_CHUNK_THRESHOLD = 700_000; // bytes (~700 KB safe threshold below 1 MB Firestore doc limit)
-const FIRESTORE_CHUNK_SIZE = 550_000; // chars per chunk
-const FIRESTORE_TIMEOUT_MS = 3500;
+const FIRESTORE_CHUNK_SIZE = 500_000; // chars per chunk
+const FIRESTORE_READ_TIMEOUT_MS = 12_000;
+const FIRESTORE_WRITE_TIMEOUT_MS = 20_000;
 
 const KV_APP_KEY = "etem1g9b";
 const KV_BASE_URL = `https://keyvalue.immanuel.co/api/KeyVal`;
 const PASTE_BASE_URL = `https://api.pastes.dev`;
-
-let firestoreWarned = false;
-let firestoreCooldownUntil = 0;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -28,12 +26,35 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+function compactPayloadForCloud(slotName: string, payload: any): any {
+  if (slotName === "daily_sales" && payload && typeof payload === "object" && payload.recordsByDate) {
+    const compactRecords: Record<string, any> = {};
+    Object.entries(payload.recordsByDate).forEach(([tgl, rec]: [string, any]) => {
+      if (!rec || typeof rec !== "object") return;
+      const compactMenuSales = Array.isArray(rec.menuSales)
+        ? rec.menuSales.filter(
+            (ms: any) => (Number(ms?.terjual) || 0) > 0 || (Number(ms?.jatah) || 0) > 0
+          )
+        : undefined;
+      compactRecords[tgl] = {
+        ...rec,
+        ...(compactMenuSales !== undefined ? { menuSales: compactMenuSales } : {}),
+      };
+    });
+    return {
+      ...payload,
+      recordsByDate: compactRecords,
+    };
+  }
+  return payload;
+}
+
 async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promise<boolean> {
-  if (Date.now() < firestoreCooldownUntil) return false;
   try {
-    // Strip any undefined values cleanly so Firestore never rejects the payload
-    const jsonStr = JSON.stringify(payloadWithTs);
-    const updatedAt = Number(payloadWithTs?.updatedAt || Date.now());
+    // Compact large payloads (e.g. strip 0-sale/0-jatah rows in daily_sales) & strip undefined
+    const compacted = compactPayloadForCloud(slotName, payloadWithTs);
+    const jsonStr = JSON.stringify(compacted);
+    const updatedAt = Number(compacted?.updatedAt || Date.now());
     const mainRef = doc(db, FIRESTORE_COLLECTION, slotName);
 
     if (jsonStr.length > FIRESTORE_CHUNK_THRESHOLD) {
@@ -41,26 +62,25 @@ async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promis
       for (let i = 0; i < jsonStr.length; i += FIRESTORE_CHUNK_SIZE) {
         chunks.push(jsonStr.slice(i, i + FIRESTORE_CHUNK_SIZE));
       }
-      await withTimeout(
-        Promise.all(
-          chunks.map((chunkStr, idx) =>
-            setDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`), {
-              chunkIndex: idx,
-              data: chunkStr,
-              updatedAt,
-            })
-          )
-        ),
-        FIRESTORE_TIMEOUT_MS,
-        "Firestore chunk write"
-      );
+      // Write chunks sequentially so WebChannel never drops a chunk
+      for (let idx = 0; idx < chunks.length; idx++) {
+        await withTimeout(
+          setDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`), {
+            chunkIndex: idx,
+            data: chunks[idx],
+            updatedAt,
+          }),
+          FIRESTORE_WRITE_TIMEOUT_MS,
+          `Firestore chunk ${idx} write`
+        );
+      }
       await withTimeout(
         setDoc(mainRef, {
           __chunked: true,
           chunkCount: chunks.length,
           updatedAt,
         }),
-        FIRESTORE_TIMEOUT_MS,
+        FIRESTORE_WRITE_TIMEOUT_MS,
         "Firestore index write"
       );
     } else {
@@ -71,31 +91,26 @@ async function saveSlotToFirestore(slotName: string, payloadWithTs: any): Promis
           updatedAt,
           payload: cleanObj,
         }),
-        FIRESTORE_TIMEOUT_MS,
+        FIRESTORE_WRITE_TIMEOUT_MS,
         "Firestore write"
       );
     }
     return true;
   } catch (err: any) {
-    firestoreCooldownUntil = Date.now() + 60_000; // cooldown 60s before retrying Firestore
-    if (!firestoreWarned) {
-      firestoreWarned = true;
-      console.warn(
-        "[CloudSync] Firestore belum aktif / gagal menulis, fallback sementara ke cloud cadangan:",
-        err?.code || err?.message || err
-      );
-    }
+    console.warn(
+      `[CloudSync] Firestore gagal menulis slot "${slotName}":`,
+      err?.code || err?.message || err
+    );
     return false;
   }
 }
 
 async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | null> {
-  if (Date.now() < firestoreCooldownUntil) return null;
   try {
     const mainSnap = await withTimeout(
       getDoc(doc(db, FIRESTORE_COLLECTION, slotName)),
-      FIRESTORE_TIMEOUT_MS,
-      "Firestore read"
+      FIRESTORE_READ_TIMEOUT_MS,
+      `Firestore read (${slotName})`
     );
     if (!mainSnap.exists()) return null;
 
@@ -110,8 +125,8 @@ async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | nul
             getDoc(doc(db, FIRESTORE_COLLECTION, `${slotName}__chunk_${idx}`))
           )
         ),
-        FIRESTORE_TIMEOUT_MS,
-        "Firestore chunk read"
+        FIRESTORE_READ_TIMEOUT_MS,
+        `Firestore chunk read (${slotName})`
       );
       if (chunkSnaps.some((s) => !s.exists())) return null;
       const fullJson = chunkSnaps.map((s) => String(s.data()?.data || "")).join("");
@@ -123,14 +138,10 @@ async function loadSlotFromFirestore<T = any>(slotName: string): Promise<T | nul
     }
     return docData as T;
   } catch (err: any) {
-    firestoreCooldownUntil = Date.now() + 60_000; // cooldown 60s so UI never lags
-    if (!firestoreWarned) {
-      firestoreWarned = true;
-      console.warn(
-        "[CloudSync] Firestore belum aktif / gagal membaca, fallback sementara ke cloud cadangan:",
-        err?.code || err?.message || err
-      );
-    }
+    console.warn(
+      `[CloudSync] Firestore gagal membaca slot "${slotName}":`,
+      err?.code || err?.message || err
+    );
     return null;
   }
 }
